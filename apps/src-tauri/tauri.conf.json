@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "pier",
+  "productName": "ngytree",
   "version": "0.1.0",
-  "identifier": "dev.pier.app",
+  "identifier": "dev.ngyth.ngytree",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "pier",
+        "title": "ngytree",
         "width": 800,
         "height": 600
       }
