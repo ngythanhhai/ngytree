@@ -1,0 +1,7 @@
+[package]
+name = "ngytree-core"
+description = "Core logic for ngytree (git, worktree). No Tauri dependency."
+version.workspace = true
+edition.workspace = true
+
+[dependencies]

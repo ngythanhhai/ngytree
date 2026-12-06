@@ -2188,6 +2188,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "ngytree"
+version = "0.1.0"
+dependencies = [
+ "ngytree-core",
+ "ngytree-shared",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-opener",
+]
+
+[[package]]
+name = "ngytree-core"
+version = "0.1.0"
+
+[[package]]
+name = "ngytree-shared"
+version = "0.1.0"
+
+[[package]]
 name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2618,27 +2639,6 @@ checksum = "c6fd9027e2d9319be6349febd1db4e8d02aa544921200c9b777720ac34a3aa89"
 dependencies = [
  "siphasher",
 ]
-
-[[package]]
-name = "pier"
-version = "0.1.0"
-dependencies = [
- "pier-core",
- "pier-shared",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-opener",
-]
-
-[[package]]
-name = "pier-core"
-version = "0.1.0"
-
-[[package]]
-name = "pier-shared"
-version = "0.1.0"
 
 [[package]]
 name = "pin-project-lite"
