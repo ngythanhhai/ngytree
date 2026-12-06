@@ -1,5 +1,9 @@
 # AGENTS.md
 
+## Commands
+
+- Full check: `./scripts/check.sh` (frontend typecheck + build, then Rust fmt + clippy + test). Run it before pushing and before reporting a task as done.
+
 ## Skills
 
 Skills live in `.claude/skills/` (`.agents/skills` is a symlink to it). Before starting a task that matches one of the cases below, read the corresponding `SKILL.md` first. If a task matches several cases, use every matching skill.
@@ -34,6 +38,12 @@ The frontend in `apps/src/` follows Feature-Sliced Design (FSD).
 |---|---|
 | Code using the Claude API / Anthropic SDK, or questions about models, pricing, caching, tool use | `claude-api` |
 | Building an MCP server (Python FastMCP or Node/TypeScript) | `mcp-builder` |
+
+### Git and review
+
+| Case | Skill |
+|---|---|
+| Getting a second opinion from another AI on a change, before marking a PR ready | `cross-review` |
 
 ### Documents and files
 
@@ -70,3 +80,25 @@ These are unrelated to product code. Use them only when the user asks for that e
 - Put it in `.claude/skills/<name>/`. Don't create a separate copy under `.agents/`.
 - Add a row to the matching table above stating when to use it.
 - Names in the tables are directory names. If `name` in `SKILL.md` differs from the directory name, note it (e.g. `react-best-practices` has `name: vercel-react-best-practices`).
+
+## Git and PR
+
+- `develop` is the integration branch, `master` is the stable branch. The repo owner reviews and merges every PR into `develop` and `master`. Agents merge only PRs the owner tells them to merge, except the inner PR of a branch chain (see below).
+- Agents create branches on their own when needed. A new branch starts from the latest `origin/develop`, except the next branch in a chain (see below). Work that belongs to the problem of the current branch continues on that branch. Branch names use a type prefix: `feat/`, `fix/`, `chore/`, `docs/`.
+- Work that splits into sequential steps becomes a branch chain. A chain has at most 2 open PRs counting from `develop`: `develop` → A → B, and B's PR targets branch A. If a branch C on top of B is needed, stop and ask the owner. If the owner agrees, state in C's PR description that the owner accepted going over the limit, with the date.
+- Handle PR B based on the current state of A:
+  - A not merged: B's PR keeps targeting A. The agent merges PR B into A on its own, without waiting for the owner, once B has been cross-reviewed and the findings are handled (or the owner said B needs no cross-review), and `./scripts/check.sh` passes on B updated to the latest A. Then update A's PR description to cover B's changes too. The owner reviews and merges only PR A.
+  - A merged: change B's base to `develop` (`gh pr edit <PR number> --base develop`). The repo doesn't delete branches after merge, so GitHub doesn't retarget it. If A was merged by squash or rebase, rebase B onto `develop` first.
+- A PR can have several commits. Commit messages, PR descriptions and PR comments are written in English.
+- Run `./scripts/check.sh` before pushing. Open PRs as drafts targeting the base branch (`develop` or the previous branch in the chain). The repo's default branch is `master`, so always pass `--base`.
+- Mark a PR ready (`gh pr ready`) only after a cross-review (skill `cross-review`) with its findings handled. Without a cross-review, keep it draft. Skip this step for PRs the owner says need no cross-review.
+- Details about a PR go in the PR itself (description or comments): what changed, test results, review findings and how they were handled, reasons for decisions. Outside the PR, such as when chatting with the owner in the terminal or a session, give only a summary of the key points with the PR link.
+- If a branch chain is badly blocked (large conflicts, the previous branch needs heavy changes, unclear way forward), stop and tell the owner. Don't force it.
+- Don't add AI attribution lines (`Co-Authored-By`, "Generated with ...") to commits and PRs. Don't name branches after an AI. Claude Code has this turned off via `attribution` in `.claude/settings.json`.
+
+## Working with multiple AIs
+
+The repo is shared by Claude Code, Codex and Antigravity (`agy`).
+
+- Getting another AI to review: skill `cross-review`. The review scope and checklist for every AI live in `.claude/agents/reviewer.md`.
+- Two agents don't edit the same group of files at the same time. When running in parallel, each agent works in its own git worktree.
