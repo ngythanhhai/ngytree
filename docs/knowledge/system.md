@@ -127,3 +127,27 @@ ngytree/
 - Frontend and backend communicate only through the Tauri IPC boundary. Keep command names and payload types in sync on both sides.
 - Add new UI with shadcn/ui components before writing custom ones.
 - Specs for features live in `docs/spec/`; this file covers cross-cutting system knowledge only.
+
+## IPC contract
+
+All commands return `Result<T, NgyError>`. A failure reaches the frontend as `{ kind, message }` with `kind` one of `not_found`, `already_exists`, `invalid_input`, `outside_root`, `unsupported`, `io`, `git`, `session`.
+
+Every filesystem and git command takes the repo `root` and refuses paths that resolve outside it (`..` and symlinks included).
+
+| Command | Args | Returns |
+|---|---|---|
+| `list_encodings` | none | `{ name, label }[]` |
+| `list_dir` | `root, dir` | `{ name, path, is_dir, is_symlink }[]`, folders first, `.git` hidden |
+| `read_file` | `root, path, encoding?` | `FileContent`: `text`, `binary` or `too_large` |
+| `write_file` | `root, path, text, encoding, bom` | nothing. Fails instead of replacing unmappable characters |
+| `create_entry` | `root, parent, name, kind` (`file` or `dir`) | new path. `name` may contain `/`. Never overwrites |
+| `git_status` | `root` | `{ is_repo, branch, detached, upstream, ahead, behind, entries[] }` |
+| `git_head_file` | `root, path, encoding?` | `FileContent` of the file at `HEAD`, or `null` |
+| `session_spawn` | `cwd, cols, rows` | session id (login shell in a PTY) |
+| `session_write` | `id, data` | nothing |
+| `session_resize` | `id, cols, rows` | nothing |
+| `session_kill` | `id` | nothing |
+
+Events: `session-output` `{ id, data }` (`data` is base64 of raw bytes) and `session-exit` `{ id, code }`.
+
+Text encoding: `encoding_rs` decodes and encodes. Detection order is BOM, valid UTF-8, then `chardetng`. A file with invalid bytes for its encoding is reported `lossy` and must be opened read-only.
