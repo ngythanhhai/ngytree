@@ -1,10 +1,6 @@
-import * as monaco from "monaco-editor/esm/vs/editor/editor.main.js";
-import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker.js?worker";
+import * as monaco from "monaco-editor/editor/editor.main.js";
 
-// Only the core worker is bundled: syntax highlighting needs no language service.
-(self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
-  getWorker: () => new EditorWorker(),
-};
+// Monaco 0.58 starts its own web workers (editor, TypeScript, JSON, CSS, HTML), so no setup is needed.
 
 monaco.editor.defineTheme("ngytree", {
   base: "vs-dark",
@@ -41,5 +37,8 @@ monaco.editor.defineTheme("ngytree", {
     "scrollbarSlider.activeBackground": "#ffffff30",
   },
 });
+
+// Lets UI tests reach the editors in dev builds.
+if (import.meta.env.DEV) (window as unknown as { __monaco: typeof monaco }).__monaco = monaco;
 
 export { monaco };

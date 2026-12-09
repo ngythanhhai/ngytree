@@ -34,7 +34,7 @@ export function ChangesList({ repo, status }: { repo: Repo; status: GitStatus | 
                 {badge.letter}
               </span>
               <span className={cn("shrink-0", entry.kind === "deleted" && "line-through", badge.tone)}>{basename(entry.path)}</span>
-              {dir && dir !== entry.path && <span className="min-w-0 truncate text-[11.5px] text-dim">{dir}</span>}
+              {entry.path.includes("/") && <span className="min-w-0 truncate text-[11.5px] text-dim">{dir}</span>}
             </button>
           </li>
         );

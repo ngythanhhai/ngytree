@@ -117,13 +117,15 @@ export function MonacoSurface({ mode, model, original, readOnly, onSave, onCurso
   const active = () => (mode === "diff" ? diff.current?.getModifiedEditor() : editor.current);
   const run = (action: string) => {
     const ed = active();
-    ed?.focus();
-    void ed?.getAction(action)?.run();
+    if (!ed) return;
+    ed.focus();
+    // Replace is gated on editor focus, which Monaco registers just after this call.
+    requestAnimationFrame(() => void ed.getAction(action)?.run());
   };
 
   useImperativeHandle(ref, () => ({
     find: () => run("actions.find"),
-    replace: () => run("editor.action.startFindReplace"),
+    replace: () => run("editor.action.startFindReplaceAction"),
     focus: () => active()?.focus(),
   }));
 
