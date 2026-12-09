@@ -1,0 +1,149 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createEntry, listDir, type DirEntry, type EntryKind } from "@/entities/file";
+import { errorMessage } from "@/shared/api";
+import { dirname, toast } from "@/shared/lib";
+
+export interface Row {
+  entry: DirEntry;
+  depth: number;
+}
+
+export interface Creating {
+  parent: string;
+  kind: EntryKind;
+}
+
+/** Lazy file tree state for one repo: what is loaded, what is open, and the inline "new file" row. */
+export function useTree(root: string, active: boolean) {
+  const [children, setChildren] = useState<Record<string, DirEntry[]>>({});
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([root]));
+  const [rootError, setRootError] = useState<string | null>(null);
+  const [creating, setCreating] = useState<Creating | null>(null);
+  const expandedRef = useRef(expanded);
+  expandedRef.current = expanded;
+
+  const load = useCallback(
+    async (dir: string) => {
+      try {
+        const list = await listDir(root, dir);
+        setChildren((c) => ({ ...c, [dir]: list }));
+        if (dir === root) setRootError(null);
+      } catch (e) {
+        if (dir === root) setRootError(errorMessage(e));
+        else {
+          // The folder vanished or became unreadable: close it instead of showing a stale list.
+          setExpanded((prev) => {
+            const next = new Set(prev);
+            next.delete(dir);
+            return next;
+          });
+          toast.error(`Could not read ${dir}: ${errorMessage(e)}`);
+        }
+      }
+    },
+    [root],
+  );
+
+  // Load the root when the repo first becomes visible.
+  const rootLoaded = useRef(false);
+  useEffect(() => {
+    if (active && !rootLoaded.current) {
+      rootLoaded.current = true;
+      void load(root);
+    }
+  }, [active, root, load]);
+
+  // Pick up changes made outside the app when the window regains focus.
+  useEffect(() => {
+    if (!active) return;
+    const reloadOpen = () => expandedRef.current.forEach((dir) => void load(dir));
+    window.addEventListener("focus", reloadOpen);
+    return () => window.removeEventListener("focus", reloadOpen);
+  }, [active, load]);
+
+  const open = useCallback(
+    (dir: string) => {
+      setExpanded((prev) => (prev.has(dir) ? prev : new Set(prev).add(dir)));
+      void load(dir);
+    },
+    [load],
+  );
+
+  const toggle = useCallback(
+    (dir: string) => {
+      if (expandedRef.current.has(dir)) {
+        setExpanded((prev) => {
+          const next = new Set(prev);
+          next.delete(dir);
+          return next;
+        });
+      } else {
+        open(dir);
+      }
+    },
+    [open],
+  );
+
+  const refresh = useCallback(() => {
+    expandedRef.current.forEach((dir) => void load(dir));
+  }, [load]);
+
+  const collapseAll = useCallback(() => setExpanded(new Set([root])), [root]);
+
+  const startCreate = useCallback(
+    (parent: string, kind: EntryKind) => {
+      if (parent !== root) open(parent);
+      setCreating({ parent, kind });
+    },
+    [root, open],
+  );
+
+  /** Creates the entry and reveals it. Throws the backend error so the input can show it. */
+  const submitCreate = useCallback(
+    async (name: string): Promise<string> => {
+      if (!creating) throw new Error("Nothing to create");
+      const created = await createEntry(root, creating.parent, name, creating.kind);
+      setCreating(null);
+      // Open every folder on the way to the new entry, including itself when it is a folder.
+      let dir = creating.kind === "dir" ? created : dirname(created);
+      const chain: string[] = [];
+      while (dir.length > creating.parent.length) {
+        chain.push(dir);
+        dir = dirname(dir);
+      }
+      open(creating.parent);
+      chain.reverse().forEach(open);
+      return created;
+    },
+    [creating, root, open],
+  );
+
+  const rows = useMemo(() => {
+    const out: Row[] = [];
+    const walk = (dir: string, depth: number) => {
+      for (const entry of children[dir] ?? []) {
+        out.push({ entry, depth });
+        if (entry.is_dir && expanded.has(entry.path)) walk(entry.path, depth + 1);
+      }
+    };
+    walk(root, 0);
+    return out;
+  }, [children, expanded, root]);
+
+  return {
+    rows,
+    expanded,
+    loaded: root in children,
+    rootError,
+    creating,
+    cancelCreate: () => setCreating(null),
+    toggle,
+    refresh,
+    collapseAll,
+    startCreate,
+    submitCreate,
+    children,
+  };
+}
+
+export type Tree = ReturnType<typeof useTree>;

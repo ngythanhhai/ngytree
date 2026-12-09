@@ -13,8 +13,10 @@
     "windows": [
       {
         "title": "ngytree",
-        "width": 800,
-        "height": 600
+        "width": 1360,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 560
       }
     ],
     "security": {
