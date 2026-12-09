@@ -9,6 +9,7 @@ use ngytree_core::session::{SessionEvents, SessionId, SessionManager, SpawnOptio
 use ngytree_core::{NgyError, Result};
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::Arc;
 use tauri::{AppHandle, Emitter, State};
 
 /// Runs blocking work (filesystem, git) off the async runtime's worker threads.
@@ -134,42 +135,49 @@ pub async fn git_head_file(
     .await
 }
 
+type Sessions<'a> = State<'a, Arc<SessionManager>>;
+
+// Session commands also run off the main thread: a PTY write can block when the
+// child is not reading, and must not freeze the window.
 #[tauri::command]
 pub async fn session_spawn(
-    sessions: State<'_, SessionManager>,
+    sessions: Sessions<'_>,
     cwd: String,
     cols: u16,
     rows: u16,
 ) -> Result<SessionId> {
-    sessions.spawn(SpawnOptions {
-        cwd: PathBuf::from(cwd),
-        cols,
-        rows,
-        program: None,
-        args: None,
+    let sessions = Arc::clone(&sessions);
+    blocking(move || {
+        sessions.spawn(SpawnOptions {
+            cwd: PathBuf::from(cwd),
+            cols,
+            rows,
+            program: None,
+            args: None,
+        })
     })
+    .await
 }
 
 #[tauri::command]
-pub fn session_write(
-    sessions: State<'_, SessionManager>,
-    id: SessionId,
-    data: String,
-) -> Result<()> {
-    sessions.write(id, data.as_bytes())
+pub async fn session_write(sessions: Sessions<'_>, id: SessionId, data: String) -> Result<()> {
+    let sessions = Arc::clone(&sessions);
+    blocking(move || sessions.write(id, data.as_bytes())).await
 }
 
 #[tauri::command]
-pub fn session_resize(
-    sessions: State<'_, SessionManager>,
+pub async fn session_resize(
+    sessions: Sessions<'_>,
     id: SessionId,
     cols: u16,
     rows: u16,
 ) -> Result<()> {
-    sessions.resize(id, cols, rows)
+    let sessions = Arc::clone(&sessions);
+    blocking(move || sessions.resize(id, cols, rows)).await
 }
 
 #[tauri::command]
-pub fn session_kill(sessions: State<'_, SessionManager>, id: SessionId) -> Result<()> {
-    sessions.kill(id)
+pub async fn session_kill(sessions: Sessions<'_>, id: SessionId) -> Result<()> {
+    let sessions = Arc::clone(&sessions);
+    blocking(move || sessions.kill(id)).await
 }

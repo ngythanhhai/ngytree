@@ -39,6 +39,13 @@ pub struct GitStatus {
 }
 
 fn git(dir: &Path, args: &[&str]) -> Result<Output> {
+    // A missing folder also makes `Command` report NotFound, so check it first.
+    if !dir.is_dir() {
+        return Err(NgyError::NotFound(format!(
+            "{} is not a folder",
+            dir.display()
+        )));
+    }
     Command::new("git")
         .arg("--no-optional-locks")
         .args(["-c", "core.quotepath=false"])
@@ -183,17 +190,45 @@ pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
 }
 
 /// The content of `path` at `HEAD`, decoded with `encoding`. `None` when the
-/// file is not in `HEAD` (new file, no commits yet, not a repo).
+/// file is not in `HEAD` (new file, no commits yet, not a repo, or `path` is a folder).
 pub fn head_file(root: &Path, path: &Path, encoding: Option<&str>) -> Result<Option<FileContent>> {
     let resolved = ngyfs::confine(root, path)?;
-    let (Some(dir), Some(name)) = (resolved.parent(), resolved.file_name()) else {
-        return Err(NgyError::InvalidInput(format!(
-            "Invalid path: {}",
-            path.display()
-        )));
+    let root_canon = ngyfs::canonical(root)?;
+    let rel = resolved
+        .strip_prefix(&root_canon)
+        .ok()
+        .filter(|rel| !rel.as_os_str().is_empty())
+        .ok_or_else(|| NgyError::InvalidInput(format!("{} is not a file", path.display())))?;
+    let rel = rel
+        .components()
+        .map(|c| c.as_os_str().to_string_lossy().into_owned())
+        .collect::<Vec<_>>()
+        .join("/");
+
+    // `ls-tree -l` says whether it is a file and how big, without reading the content.
+    let listing = git(
+        &root_canon,
+        &["ls-tree", "-l", "HEAD", "--", &format!("./{rel}")],
+    )?;
+    if !listing.status.success() {
+        return Ok(None);
+    }
+    let listing = String::from_utf8_lossy(&listing.stdout);
+    let Some(meta) = listing.split('\t').next() else {
+        return Ok(None);
     };
-    let spec = format!("HEAD:./{}", name.to_string_lossy());
-    let out = git(dir, &["show", &spec])?;
+    let fields: Vec<&str> = meta.split_whitespace().collect();
+    if fields.len() < 4 || fields[1] != "blob" {
+        return Ok(None);
+    }
+    let size: u64 = fields[3].parse().unwrap_or(0);
+    if size > encoding::MAX_TEXT_BYTES {
+        return Ok(Some(FileContent::TooLarge {
+            size,
+            limit: encoding::MAX_TEXT_BYTES,
+        }));
+    }
+    let out = git(&root_canon, &["show", &format!("HEAD:./{rel}")])?;
     if !out.status.success() {
         return Ok(None);
     }
@@ -307,6 +342,45 @@ u UU N... 100644 100644 100644 100644 a b c conflict.txt\0\
             other => panic!("{other:?}"),
         }
         assert!(head_file(r, &r.join("new.txt"), None).unwrap().is_none());
+    }
+
+    #[test]
+    fn head_file_covers_deleted_files_folders_and_big_blobs() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        run(r, &["init", "-q", "-b", "main"]);
+        fs::create_dir_all(r.join("src/old")).unwrap();
+        fs::write(r.join("src/old/a.rs"), "fn a() {}\n").unwrap();
+        fs::write(r.join("big.txt"), vec![b'x'; 11 * 1024 * 1024]).unwrap();
+        run(r, &["add", "."]);
+        run(r, &["commit", "-q", "-m", "init"]);
+
+        // A file in a folder that no longer exists.
+        fs::remove_dir_all(r.join("src")).unwrap();
+        let deleted = head_file(r, &r.join("src/old/a.rs"), None)
+            .unwrap()
+            .unwrap();
+        match deleted {
+            FileContent::Text(t) => assert_eq!(t.text, "fn a() {}\n"),
+            other => panic!("{other:?}"),
+        }
+        // A folder, and the root itself, are not files.
+        assert!(head_file(r, &r.join("src"), None).unwrap().is_none());
+        assert!(matches!(
+            head_file(r, r, None),
+            Err(NgyError::InvalidInput(_))
+        ));
+        // A blob over the limit is reported without being read.
+        assert!(matches!(
+            head_file(r, &r.join("big.txt"), None).unwrap(),
+            Some(FileContent::TooLarge { .. })
+        ));
+    }
+
+    #[test]
+    fn a_missing_root_is_not_found_not_a_missing_git() {
+        let err = status(Path::new("/definitely/not/here")).unwrap_err();
+        assert!(matches!(err, NgyError::NotFound(_)), "{err:?}");
     }
 
     #[test]

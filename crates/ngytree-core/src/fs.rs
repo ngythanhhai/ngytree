@@ -6,6 +6,7 @@
 use crate::encoding::{self, FileContent, MAX_TEXT_BYTES};
 use ngytree_shared::{NgyError, Result};
 use serde::{Deserialize, Serialize};
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -109,7 +110,7 @@ pub fn write_file(root: &Path, path: &Path, text: &str, encoding: &str, bom: boo
     }
     // Encode first so a failure leaves the file untouched.
     let bytes = encoding::encode(text, encoding, bom)?;
-    fs::write(&resolved, bytes).map_err(|e| NgyError::from_io(path, &e))
+    write_atomic(&resolved, &bytes).map_err(|e| NgyError::from_io(path, &e))
 }
 
 fn validate_segments(name: &str) -> Result<Vec<&str>> {
@@ -186,19 +187,68 @@ pub fn create_entry(root: &Path, parent: &Path, name: &str, kind: EntryKind) -> 
     Ok(display.to_string_lossy().into_owned())
 }
 
-/// Like `resolve_existing`, but the last component may not exist (for example a
-/// file deleted in the working tree). Its parent must exist and be inside `root`.
+/// Like `resolve_existing`, but the path may not exist (for example a file, or a
+/// whole folder, deleted in the working tree). The nearest existing ancestor must
+/// be inside `root`, and the missing part must be plain names.
 pub fn confine(root: &Path, path: &Path) -> Result<PathBuf> {
-    if path.exists() {
-        return resolve_existing(root, path);
+    let mut missing: Vec<OsString> = Vec::new();
+    let mut existing = path.to_path_buf();
+    while !existing.exists() {
+        let Some(name) = existing.file_name() else {
+            return Err(NgyError::InvalidInput(format!(
+                "Invalid path: {}",
+                path.display()
+            )));
+        };
+        missing.push(name.to_owned());
+        existing = match existing.parent() {
+            Some(parent) if !parent.as_os_str().is_empty() => parent.to_path_buf(),
+            _ => return Err(NgyError::NotFound(format!("{} not found", path.display()))),
+        };
     }
-    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
-        return Err(NgyError::InvalidInput(format!(
-            "Invalid path: {}",
-            path.display()
-        )));
+    let mut resolved = resolve_existing(root, &existing)?;
+    for name in missing.iter().rev() {
+        resolved.push(name);
+    }
+    Ok(resolved)
+}
+
+/// The canonical form of `root`, for callers that compare against `confine` results.
+pub fn canonical(root: &Path) -> Result<PathBuf> {
+    canonical_root(root)
+}
+
+/// Replaces `target` without ever leaving it truncated: the bytes go to a sibling
+/// file first, which then takes the original's place.
+fn write_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
+        return Err(std::io::Error::other("path has no parent folder"));
     };
-    Ok(resolve_existing(root, parent)?.join(name))
+    let tmp = dir.join(format!(
+        ".{}.ngytree-{}.tmp",
+        name.to_string_lossy(),
+        std::process::id()
+    ));
+    let written = (|| {
+        let mut file = fs::File::create(&tmp)?;
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        if let Ok(meta) = fs::metadata(target) {
+            let _ = fs::set_permissions(&tmp, meta.permissions());
+        }
+        fs::rename(&tmp, target)
+    })();
+    match written {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = fs::remove_file(&tmp);
+            // The folder may be read-only while the file itself is writable.
+            if e.kind() == std::io::ErrorKind::PermissionDenied {
+                return fs::write(target, bytes);
+            }
+            Err(e)
+        }
+    }
 }
 
 #[cfg(test)]
@@ -317,6 +367,64 @@ mod tests {
         fs::write(&f, "keep").unwrap();
         assert!(write_file(r, &f, "😀", "Shift_JIS", false).is_err());
         assert_eq!(fs::read_to_string(&f).unwrap(), "keep");
+    }
+
+    #[test]
+    fn write_replaces_the_file_in_place_and_leaves_no_temp_files() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        let f = r.join("a.txt");
+        fs::write(&f, "old").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
+        }
+        write_file(r, &f, "new content", "UTF-8", false).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "new content");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(
+                fs::metadata(&f).unwrap().permissions().mode() & 0o777,
+                0o640
+            );
+        }
+        let names: Vec<_> = fs::read_dir(r)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert_eq!(names, ["a.txt"]);
+    }
+
+    #[test]
+    fn confine_accepts_missing_files_and_folders_inside_the_root() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        let canon = fs::canonicalize(r).unwrap();
+        assert_eq!(
+            confine(r, &r.join("gone.txt")).unwrap(),
+            canon.join("gone.txt")
+        );
+        assert_eq!(
+            confine(r, &r.join("gone/dir/a.txt")).unwrap(),
+            canon.join("gone/dir/a.txt")
+        );
+    }
+
+    #[test]
+    fn confine_rejects_missing_paths_that_climb_out_of_the_root() {
+        let d = tempdir().unwrap();
+        let root = d.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        assert!(matches!(
+            confine(&root, &root.join("gone/../../x.txt")),
+            Err(NgyError::InvalidInput(_) | NgyError::OutsideRoot(_))
+        ));
+        assert!(matches!(
+            confine(&root, &d.path().join("elsewhere/x.txt")),
+            Err(NgyError::OutsideRoot(_))
+        ));
     }
 
     #[test]
