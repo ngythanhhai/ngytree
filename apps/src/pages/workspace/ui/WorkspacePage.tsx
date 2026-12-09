@@ -1,0 +1,113 @@
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { FileTab } from "@/features/editor";
+import { FileExplorer } from "@/features/file-explorer";
+import { openRepoFolder, RepoBar } from "@/features/repo-bar";
+import { SessionList } from "@/features/session-list";
+import { StatusBar } from "@/features/status-bar";
+import { TerminalHost } from "@/features/terminal";
+import { useSelection } from "@/entities/file";
+import { useActiveRepo, useGitPolling, useRepos } from "@/entities/repo";
+import { startSession, useSessions } from "@/entities/session";
+import { cn, usePanelWidth } from "@/shared/lib";
+import { ResizeHandle } from "@/shared/ui";
+import { useShortcuts } from "../model/useShortcuts";
+import { CenterTabs, type Tab } from "./CenterTabs";
+import { EmptyState } from "./EmptyState";
+
+export function WorkspacePage() {
+  const repos = useRepos((s) => s.repos);
+  const repo = useActiveRepo();
+  const setActive = useRepos((s) => s.setActive);
+  const [tab, setTab] = useState<Tab>("terminal");
+  // The editor is heavy: mount it on first use, then keep it so its state survives tab switches.
+  const [fileTabUsed, setFileTabUsed] = useState(false);
+  const left = usePanelWidth("files", 264, 180, 480, "right");
+  const right = usePanelWidth("sessions", 224, 160, 400, "left");
+
+  useGitPolling(repo?.path ?? null);
+
+  const selection = useSelection((s) => (repo ? s.byRoot[repo.path] : undefined));
+  const seen = useRef<{ repoId: string | null; seq: number | undefined }>({ repoId: null, seq: undefined });
+  useEffect(() => {
+    // Picking a file, even the one already open, brings the File tab forward. Switching
+    // to another repo that happens to have a file selected must not.
+    const now = { repoId: repo?.id ?? null, seq: selection?.seq };
+    const before = seen.current;
+    seen.current = now;
+    if (now.repoId === before.repoId && now.seq !== undefined && now.seq !== before.seq) setTab("file");
+  }, [repo?.id, selection?.seq]);
+  useEffect(() => {
+    if (tab === "file") setFileTabUsed(true);
+  }, [tab]);
+
+  // Every repo gets a terminal the first time it is shown.
+  useEffect(() => {
+    if (!repo) return;
+    const { autoStarted, markAutoStarted } = useSessions.getState();
+    if (autoStarted[repo.id]) return;
+    markAutoStarted(repo.id);
+    if (!useSessions.getState().sessions.some((s) => s.repoId === repo.id)) void startSession(repo.id, repo.path);
+  }, [repo]);
+
+  const shortcuts = useMemo(() => {
+    const step = (delta: number) => {
+      const { repos: all, activeId } = useRepos.getState();
+      if (all.length < 2) return;
+      const index = all.findIndex((r) => r.id === activeId);
+      setActive(all[(index + delta + all.length) % all.length].id);
+    };
+    return {
+      newSession: () => {
+        if (!repo) return;
+        void startSession(repo.id, repo.path);
+        setTab("terminal");
+      },
+      openFolder: () => void openRepoFolder(),
+      showTerminal: () => setTab("terminal"),
+      showFile: () => setTab("file"),
+      previousRepo: () => step(-1),
+      nextRepo: () => step(1),
+    };
+  }, [repo, setActive]);
+  useShortcuts(shortcuts);
+
+  return (
+    <div className="flex h-full flex-col">
+      <RepoBar />
+      {!repo ? (
+        <EmptyState />
+      ) : (
+        <div className="flex min-h-0 flex-1" style={{ "--repo": `oklch(0.78 0.13 ${repo.hue})` } as React.CSSProperties}>
+          <aside className="relative flex shrink-0 flex-col border-r bg-panel" style={{ width: left.width }}>
+            {repos.map((r) => (
+              <FileExplorer key={r.id} repo={r} active={r.id === repo.id} />
+            ))}
+            <ResizeHandle onPointerDown={left.onPointerDown} className="-right-[3px]" />
+          </aside>
+
+          <main className="flex min-w-0 flex-1 flex-col">
+            <CenterTabs repo={repo} tab={tab} onChange={setTab} />
+            <div className="relative min-h-0 flex-1">
+              <div className={cn("absolute inset-0", tab !== "terminal" && "invisible")}>
+                <TerminalHost repo={repo} visible={tab === "terminal"} />
+              </div>
+              {fileTabUsed && (
+                <div className={cn("absolute inset-0", tab !== "file" && "invisible")}>
+                  <Suspense fallback={null}>
+                    <FileTab repo={repo} visible={tab === "file"} />
+                  </Suspense>
+                </div>
+              )}
+            </div>
+          </main>
+
+          <aside className="relative shrink-0 border-l bg-panel" style={{ width: right.width }}>
+            <ResizeHandle onPointerDown={right.onPointerDown} className="-left-[3px]" />
+            <SessionList repo={repo} onSelect={() => setTab("terminal")} />
+          </aside>
+        </div>
+      )}
+      <StatusBar repo={repo} showFile={tab === "file"} />
+    </div>
+  );
+}

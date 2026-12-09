@@ -25,4 +25,23 @@ A window holds several repos. Each repo has its own file tree and its own termin
   - The encoding picker reopens the file with another encoding. The chosen encoding is used when saving (`Cmd+S`).
 - **Footer**: repo, branch, ahead/behind, change count, session count, and for the open file its encoding, line ending and cursor position.
 
+## Shortcuts
+
+| Keys (macOS) | Action |
+|---|---|
+| `⌘T` | New terminal session in the current repo |
+| `⌘O` | Open a folder as a repo |
+| `⌘1` / `⌘2` | Terminal tab / File tab |
+| `⌘⇧[` / `⌘⇧]` | Previous / next repo |
+| `⌘S` | Save (in the editor) |
+| `⌘F` / `⌥⌘F` | Find / find and replace (Monaco, regex supported) |
+
+On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` keys still reach the shell.
+
+## Notes
+
+- Unsaved edits live in an editor model per file, so switching files or tabs keeps them. Closing the app does not.
+- A file is opened read-only when its bytes are not valid in the chosen encoding, so a save can never write replacement characters.
+- When the window regains focus, open files that were not edited are re-read from disk.
+
 Out of scope for the MVP: git worktree management, rename and delete in the tree, file watching (git status refreshes every few seconds and on window focus), terminal split panes.
