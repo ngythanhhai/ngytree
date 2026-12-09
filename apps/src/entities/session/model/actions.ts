@@ -1,0 +1,65 @@
+import { toast } from "@/shared/lib";
+import { errorMessage } from "@/shared/api";
+import { onSessionExit, onSessionOutput, sessionKill, sessionSpawn } from "../api/pty";
+import { createTerminal, disposeTerminal, getTerminal, writeOutput } from "../lib/terminals";
+import { useSessions } from "./store";
+
+/** Exits that arrived before their session was added: the shell can die right after spawn. */
+const earlyExits = new Map<number, number | null>();
+
+function applyExit(id: number, code: number | null) {
+  const text = code === null || code === 0 ? "exited" : `exited with code ${code}`;
+  getTerminal(id)?.term.write(`\r\n\x1b[90m[process ${text}]\x1b[0m\r\n`);
+  useSessions.getState().patch(id, { status: "exited", exitCode: code });
+}
+
+/** Starts a shell in `repoPath` and makes it the repo's active session. */
+export async function startSession(repoId: string, repoPath: string): Promise<number | null> {
+  try {
+    const id = await sessionSpawn(repoPath, 80, 24);
+    createTerminal(id);
+    const state = useSessions.getState();
+    const seq = Math.max(0, ...state.sessions.filter((s) => s.repoId === repoId).map((s) => s.seq)) + 1;
+    state.add({ id, repoId, seq, title: null, status: "running", exitCode: null, unread: false });
+    if (earlyExits.has(id)) {
+      applyExit(id, earlyExits.get(id) ?? null);
+      earlyExits.delete(id);
+    }
+    return id;
+  } catch (e) {
+    toast.error(`Could not start a terminal: ${errorMessage(e)}`);
+    return null;
+  }
+}
+
+export function closeSession(id: number) {
+  earlyExits.delete(id);
+  void sessionKill(id).catch(() => {});
+  disposeTerminal(id);
+  useSessions.getState().remove(id);
+}
+
+export function closeRepoSessions(repoId: string) {
+  for (const s of useSessions.getState().sessions) {
+    if (s.repoId === repoId) closeSession(s.id);
+  }
+}
+
+let listening: Promise<unknown> | null = null;
+
+/** Wires backend session events to the terminals and the session list. Safe to call twice. */
+export function initSessionEvents(): Promise<unknown> {
+  listening ??= Promise.all([
+    onSessionOutput(({ id, data }) => {
+      writeOutput(id, data);
+      const { sessions, activeByRepo, patch } = useSessions.getState();
+      const s = sessions.find((x) => x.id === id);
+      if (s && activeByRepo[s.repoId] !== id && !s.unread) patch(id, { unread: true });
+    }),
+    onSessionExit(({ id, code }) => {
+      if (useSessions.getState().sessions.some((s) => s.id === id)) applyExit(id, code);
+      else earlyExits.set(id, code);
+    }),
+  ]);
+  return listening;
+}

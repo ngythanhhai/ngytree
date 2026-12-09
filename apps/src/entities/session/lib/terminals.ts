@@ -1,0 +1,89 @@
+import { FitAddon } from "@xterm/addon-fit";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { Terminal } from "@xterm/xterm";
+import { openUrl } from "@/shared/api";
+import { sessionResize, sessionWrite } from "../api/pty";
+import { useSessions } from "../model/store";
+
+/** One xterm instance per session. They live outside React so scrollback survives tab switches. */
+export interface TerminalEntry {
+  term: Terminal;
+  fit: FitAddon;
+  /** The element xterm was opened into, once mounted. */
+  host: HTMLElement | null;
+}
+
+const entries = new Map<number, TerminalEntry>();
+/** Output that arrived before its terminal existed (the shell prints right after spawn). */
+const pending = new Map<number, Uint8Array[]>();
+const closed = new Set<number>();
+
+export const TERMINAL_THEME = {
+  background: "#101216",
+  foreground: "#d9dce2",
+  cursor: "#66c2ee",
+  cursorAccent: "#101216",
+  selectionBackground: "#66c2ee40",
+  black: "#1c2027",
+  red: "#f0707a",
+  green: "#7fd18b",
+  yellow: "#e5b567",
+  blue: "#6aa8f0",
+  magenta: "#e87ad0",
+  cyan: "#66c2ee",
+  white: "#d9dce2",
+  brightBlack: "#5b6372",
+  brightRed: "#ff8f98",
+  brightGreen: "#9be3a5",
+  brightYellow: "#f2cb8a",
+  brightBlue: "#8fbfff",
+  brightMagenta: "#f39ae0",
+  brightCyan: "#8fd8f7",
+  brightWhite: "#f4f6f9",
+};
+
+export function createTerminal(id: number): TerminalEntry {
+  const term = new Terminal({
+    fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
+    fontSize: 13,
+    lineHeight: 1.25,
+    cursorBlink: true,
+    scrollback: 10000,
+    allowProposedApi: true,
+    theme: TERMINAL_THEME,
+  });
+  const fit = new FitAddon();
+  term.loadAddon(fit);
+  term.loadAddon(new WebLinksAddon((_e, uri) => void openUrl(uri)));
+  term.onData((data) => void sessionWrite(id, data).catch(() => {}));
+  term.onResize(({ cols, rows }) => void sessionResize(id, cols, rows).catch(() => {}));
+  term.onTitleChange((title) => useSessions.getState().patch(id, { title: title.trim() || null }));
+
+  const entry: TerminalEntry = { term, fit, host: null };
+  entries.set(id, entry);
+  for (const chunk of pending.get(id) ?? []) term.write(chunk);
+  pending.delete(id);
+  return entry;
+}
+
+export const getTerminal = (id: number) => entries.get(id);
+
+export function disposeTerminal(id: number) {
+  closed.add(id);
+  pending.delete(id);
+  entries.get(id)?.term.dispose();
+  entries.delete(id);
+}
+
+export function writeOutput(id: number, base64: string) {
+  if (closed.has(id)) return;
+  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+  const entry = entries.get(id);
+  if (entry) {
+    entry.term.write(bytes);
+    return;
+  }
+  const queue = pending.get(id) ?? [];
+  queue.push(bytes);
+  pending.set(id, queue);
+}
