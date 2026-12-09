@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -8,6 +9,12 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
+
+  // Unit tests live in tests/units at the repo root; they import app code through the "@" alias.
+  test: {
+    include: ["../tests/units/**/*.test.ts"],
+    environment: "node",
+  },
 
   resolve: {
     alias: { "@": path.resolve(import.meta.dirname, "./src") },

@@ -13,10 +13,22 @@ function applyExit(id: number, code: number | null) {
   useSessions.getState().patch(id, { status: "exited", exitCode: code });
 }
 
+/** Bumped when a repo's sessions are closed, so a spawn still in flight can tell it was overtaken. */
+const generations = new Map<string, number>();
+
 /** Starts a shell in `repoPath` and makes it the repo's active session. */
 export async function startSession(repoId: string, repoPath: string): Promise<number | null> {
+  const generation = generations.get(repoId) ?? 0;
   try {
+    // Listen first: the shell prints and may exit right after it is spawned.
+    await initSessionEvents();
     const id = await sessionSpawn(repoPath, 80, 24);
+    if ((generations.get(repoId) ?? 0) !== generation) {
+      // The repo was closed while the shell was starting: nobody is left to own it.
+      void sessionKill(id).catch(() => {});
+      disposeTerminal(id);
+      return null;
+    }
     createTerminal(id);
     const state = useSessions.getState();
     const seq = Math.max(0, ...state.sessions.filter((s) => s.repoId === repoId).map((s) => s.seq)) + 1;
@@ -40,6 +52,8 @@ export function closeSession(id: number) {
 }
 
 export function closeRepoSessions(repoId: string) {
+  generations.set(repoId, (generations.get(repoId) ?? 0) + 1);
+  useSessions.getState().clearAutoStarted(repoId);
   for (const s of useSessions.getState().sessions) {
     if (s.repoId === repoId) closeSession(s.id);
   }
@@ -52,9 +66,10 @@ export function initSessionEvents(): Promise<unknown> {
   listening ??= Promise.all([
     onSessionOutput(({ id, data }) => {
       writeOutput(id, data);
-      const { sessions, activeByRepo, patch } = useSessions.getState();
+      const { sessions, visibleId, patch } = useSessions.getState();
       const s = sessions.find((x) => x.id === id);
-      if (s && activeByRepo[s.repoId] !== id && !s.unread) patch(id, { unread: true });
+      // Unread means the output is not on screen, even when it is the repo's active session.
+      if (s && visibleId !== id && !s.unread) patch(id, { unread: true });
     }),
     onSessionExit(({ id, code }) => {
       if (useSessions.getState().sessions.some((s) => s.id === id)) applyExit(id, code);

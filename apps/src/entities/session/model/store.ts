@@ -17,6 +17,8 @@ export interface Session {
 interface SessionsState {
   sessions: Session[];
   activeByRepo: Record<string, number | undefined>;
+  /** The session whose terminal is on screen right now, if any. */
+  visibleId: number | null;
   /** Repos that already got their first session automatically. */
   autoStarted: Record<string, true | undefined>;
   add: (session: Session) => void;
@@ -24,11 +26,14 @@ interface SessionsState {
   patch: (id: number, change: Partial<Session>) => void;
   setActive: (repoId: string, id: number) => void;
   markAutoStarted: (repoId: string) => void;
+  clearAutoStarted: (repoId: string) => void;
+  setVisible: (id: number | null) => void;
 }
 
 export const useSessions = create<SessionsState>((set) => ({
   sessions: [],
   activeByRepo: {},
+  visibleId: null,
   autoStarted: {},
   add: (session) =>
     set((s) => ({
@@ -55,6 +60,12 @@ export const useSessions = create<SessionsState>((set) => ({
       sessions: s.sessions.map((x) => (x.id === id ? { ...x, unread: false } : x)),
     })),
   markAutoStarted: (repoId) => set((s) => ({ autoStarted: { ...s.autoStarted, [repoId]: true } })),
+  clearAutoStarted: (repoId) =>
+    set((s) => {
+      const { [repoId]: _gone, ...rest } = s.autoStarted;
+      return { autoStarted: rest };
+    }),
+  setVisible: (id) => set({ visibleId: id }),
 }));
 
 export const sessionName = (s: Session) => s.title || `Session ${s.seq}`;

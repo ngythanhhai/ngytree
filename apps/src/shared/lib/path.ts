@@ -5,9 +5,11 @@ export function basename(path: string): string {
   return parts[parts.length - 1] ?? path;
 }
 
+/** The folder part of `path`: "" when it has none, "/" for a file at the filesystem root. */
 export function dirname(path: string): string {
   const i = Math.max(path.lastIndexOf("/"), path.lastIndexOf("\\"));
-  return i <= 0 ? path.slice(0, i + 1) || "/" : path.slice(0, i);
+  if (i < 0) return "";
+  return i === 0 ? "/" : path.slice(0, i);
 }
 
 export function joinPath(base: string, rel: string): string {

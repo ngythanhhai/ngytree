@@ -23,10 +23,17 @@ interface GitState {
 export const useGit = create<GitState>(() => ({ status: {}, errors: {} }));
 
 const inflight = new Set<string>();
+const queued = new Set<string>();
 
-/** Reloads git status for `root`. Concurrent calls for one root share a single run. */
+/**
+ * Reloads git status for `root`. A call made while a run is in flight is not lost:
+ * it triggers one more run when the current one ends, so a save always gets fresh status.
+ */
 export async function refreshGit(root: string): Promise<void> {
-  if (inflight.has(root)) return;
+  if (inflight.has(root)) {
+    queued.add(root);
+    return;
+  }
   inflight.add(root);
   try {
     const next = await gitStatus(root);
@@ -41,6 +48,7 @@ export async function refreshGit(root: string): Promise<void> {
     }));
   } finally {
     inflight.delete(root);
+    if (queued.delete(root)) void refreshGit(root);
   }
 }
 

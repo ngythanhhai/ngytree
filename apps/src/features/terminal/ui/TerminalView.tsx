@@ -39,10 +39,13 @@ export function TerminalView({ id, shown }: { id: number; shown: boolean }) {
       }
       entry?.term.focus();
     });
-    if (useSessions.getState().sessions.find((s) => s.id === id)?.unread) {
-      useSessions.getState().patch(id, { unread: false });
-    }
-    return () => cancelAnimationFrame(frame);
+    const { sessions, patch, setVisible } = useSessions.getState();
+    if (sessions.find((s) => s.id === id)?.unread) patch(id, { unread: false });
+    setVisible(id);
+    return () => {
+      cancelAnimationFrame(frame);
+      if (useSessions.getState().visibleId === id) useSessions.getState().setVisible(null);
+    };
   }, [shown, id]);
 
   return <div ref={ref} className={cn("absolute inset-0", !shown && "hidden")} />;

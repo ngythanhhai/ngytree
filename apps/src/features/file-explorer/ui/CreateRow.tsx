@@ -57,7 +57,8 @@ export function CreateRow({
             setError(null);
           }}
           onKeyDown={(e) => {
-            if (e.key === "Enter") void submit();
+            // Enter that confirms an IME candidate (Japanese, Chinese, Korean) must not submit.
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) void submit();
             if (e.key === "Escape") onCancel();
           }}
           onBlur={() => !busy.current && !error && onCancel()}

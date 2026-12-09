@@ -1,4 +1,4 @@
-import { Suspense, useEffect, useMemo, useState } from "react";
+import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { FileTab } from "@/features/editor";
 import { FileExplorer } from "@/features/file-explorer";
 import { openRepoFolder, RepoBar } from "@/features/repo-bar";
@@ -27,13 +27,18 @@ export function WorkspacePage() {
   useGitPolling(repo?.path ?? null);
 
   const selection = useSelection((s) => (repo ? s.byRoot[repo.path] : undefined));
+  const seen = useRef<{ repoId: string | null; seq: number | undefined }>({ repoId: null, seq: undefined });
   useEffect(() => {
-    // Picking a file, even the one already open, brings the File tab forward.
-    if (selection) {
-      setTab("file");
-      setFileTabUsed(true);
-    }
-  }, [selection]);
+    // Picking a file, even the one already open, brings the File tab forward. Switching
+    // to another repo that happens to have a file selected must not.
+    const now = { repoId: repo?.id ?? null, seq: selection?.seq };
+    const before = seen.current;
+    seen.current = now;
+    if (now.repoId === before.repoId && now.seq !== undefined && now.seq !== before.seq) setTab("file");
+  }, [repo?.id, selection?.seq]);
+  useEffect(() => {
+    if (tab === "file") setFileTabUsed(true);
+  }, [tab]);
 
   // Every repo gets a terminal the first time it is shown.
   useEffect(() => {
@@ -59,10 +64,7 @@ export function WorkspacePage() {
       },
       openFolder: () => void openRepoFolder(),
       showTerminal: () => setTab("terminal"),
-      showFile: () => {
-        setTab("file");
-        setFileTabUsed(true);
-      },
+      showFile: () => setTab("file"),
       previousRepo: () => step(-1),
       nextRepo: () => step(1),
     };

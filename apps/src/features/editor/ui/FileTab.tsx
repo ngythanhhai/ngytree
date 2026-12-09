@@ -53,9 +53,14 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   const canDiff = change !== undefined && ["modified", "renamed", "conflicted", "deleted"].includes(change.kind);
   const deleted = change?.kind === "deleted";
   const [override, setOverride] = useState<{ path: string; mode: "diff" | "editor" } | null>(null);
-  const mode: "diff" | "editor" = !canDiff ? "editor" : override && override.path === path ? override.mode : "diff";
+  const requested: "diff" | "editor" = !canDiff ? "editor" : override && override.path === path ? override.mode : "diff";
 
-  const [original, setOriginal] = useState<Model | null>(null);
+  // The committed version belongs to one file; never show it next to another file's text.
+  const [head, setHead] = useState<{ path: string; model: Model | null } | null>(null);
+  const headReady = head !== null && head.path === path;
+  const original = headReady ? head.model : null;
+  // A renamed or conflicted file may have no committed text at this path: show it plainly.
+  const mode: "diff" | "editor" = requested === "diff" && !deleted && headReady && !original ? "editor" : requested;
   const [pendingEncoding, setPendingEncoding] = useState<string | null>(null);
 
   // Load the file when it is picked.
@@ -67,15 +72,15 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   const changeKey = change ? `${change.kind}:${change.staged}` : "";
   useEffect(() => {
     let live = true;
-    if (!path || mode !== "diff") {
-      setOriginal(null);
+    if (!path || requested !== "diff") {
+      setHead(null);
       return;
     }
-    void loadHead(repo.path, path, getModel(path)).then((m) => live && setOriginal(m));
+    void loadHead(repo.path, path, getModel(path)).then((model) => live && setHead({ path, model }));
     return () => {
       live = false;
     };
-  }, [path, mode, repo.path, changeKey, meta?.encoding, meta?.status]);
+  }, [path, requested, repo.path, changeKey, meta?.encoding, meta?.status]);
 
   // Pick up edits made outside the app when the window regains focus.
   useEffect(() => {
@@ -107,6 +112,11 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   const ready = deleted || meta?.status === "ready";
   const readOnly = deleted || meta?.lossy === true;
   const badge = change ? badgeFor(change.kind) : null;
+  const save = () => {
+    // A deleted file has no document; saving here would bring it back.
+    if (!deleted) void saveDocument(path);
+  };
+  const relDir = dirname(relativeTo(repo.path, path));
   const reopen = (encoding: string) => (meta?.dirty ? setPendingEncoding(encoding) : void loadDocument(repo.path, path, { encoding }));
 
   return (
@@ -116,7 +126,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           <span className="shrink-0 font-medium">{basename(path)}</span>
           {meta?.dirty && <span className="size-2 shrink-0 translate-y-px self-center rounded-full bg-modified" title="Unsaved changes" />}
           {badge && <span className={cn("shrink-0 text-[11.5px]", badge.tone)}>{badge.label}</span>}
-          <span className="min-w-0 truncate text-[11.5px] text-dim">{dirname(relativeTo(repo.path, path)) !== relativeTo(repo.path, path) ? dirname(relativeTo(repo.path, path)) : ""}</span>
+          {relDir && <span className="min-w-0 truncate text-[11.5px] text-dim">{relDir}</span>}
         </div>
 
         {canDiff && !deleted && (
@@ -160,7 +170,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         )}
 
         {ready && !deleted && (
-          <Button size="sm" disabled={!meta?.dirty || readOnly} onClick={() => void saveDocument(path)} title="Save (⌘S)">
+          <Button size="sm" disabled={!meta?.dirty || readOnly} onClick={save} title="Save (⌘S)">
             <SaveIcon /> Save
           </Button>
         )}
@@ -179,7 +189,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           model={ready ? model : null}
           original={mode === "diff" ? original : null}
           readOnly={readOnly}
-          onSave={() => void saveDocument(path)}
+          onSave={save}
           onCursor={(line, column) => meta && useDocs.getState().patch(path, { root: repo.path, line, column })}
           ref={surface}
         />
@@ -205,7 +215,8 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
             <p>{formatSize(meta.size)}. Files over 10 MB are not opened as text.</p>
           </Message>
         )}
-        {deleted && mode === "diff" && !original && <Message title="Deleted, and there is no committed copy to show" />}
+        {mode === "diff" && !headReady && <Message title="Loading changes…" />}
+        {deleted && headReady && !original && <Message title="Deleted, and there is no committed copy to show" />}
       </div>
 
       <AlertDialog open={pendingEncoding !== null} onOpenChange={(open) => !open && setPendingEncoding(null)}>

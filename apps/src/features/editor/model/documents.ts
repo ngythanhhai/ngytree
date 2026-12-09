@@ -22,6 +22,24 @@ const heads = new Map<string, Model>();
 
 export const getModel = (path: string): Model | undefined => docs.get(path)?.model;
 
+/**
+ * Editors that show models register here. A model must be taken out of every editor
+ * before it is disposed: Monaco's diff editor throws if one disappears under it.
+ */
+const releaseHandlers = new Set<(model: Model) => void>();
+export function onModelRelease(handler: (model: Model) => void): () => void {
+  releaseHandlers.add(handler);
+  return () => releaseHandlers.delete(handler);
+}
+
+function disposeModel(model: Model) {
+  for (const release of releaseHandlers) release(model);
+  model.dispose();
+}
+
+/** Latest request per file, so a slow read cannot overwrite a newer one. */
+const requests = new Map<string, number>();
+
 const eolName = (model: Model) => (model.getEOL() === "\r\n" ? "CRLF" : "LF");
 
 function syncDirty(path: string) {
@@ -61,8 +79,9 @@ function apply(root: string, path: string, content: Extract<FileContent, { kind:
 }
 
 function drop(path: string) {
-  docs.get(path)?.model.dispose();
+  const doc = docs.get(path);
   docs.delete(path);
+  if (doc) disposeModel(doc.model);
 }
 
 /**
@@ -72,20 +91,30 @@ function drop(path: string) {
 export async function loadDocument(root: string, path: string, opts: { encoding?: string; force?: boolean } = {}) {
   const patch = useDocs.getState().patch;
   if (docs.has(path) && !opts.encoding && !opts.force) return;
+  const request = (requests.get(path) ?? 0) + 1;
+  requests.set(path, request);
   if (!docs.has(path)) patch(path, { root, status: "loading", dirty: false });
+  // Whatever the previous read said about this file no longer applies.
+  const cleared = { root, lossy: false, error: undefined };
   try {
     const content = await readFile(root, path, opts.encoding);
+    if (requests.get(path) !== request) return;
     if (content.kind === "text") return apply(root, path, content);
     drop(path);
     patch(path, {
-      root,
+      ...cleared,
       status: content.kind,
       size: content.size,
       encoding: opts.encoding,
+      bom: undefined,
+      detected: undefined,
+      eol: undefined,
+      language: undefined,
       dirty: false,
     });
   } catch (e) {
-    patch(path, { root, status: "error", error: errorMessage(e) });
+    if (requests.get(path) !== request) return;
+    patch(path, { ...cleared, status: "error", error: errorMessage(e) });
   }
 }
 
@@ -138,8 +167,9 @@ export async function loadHead(root: string, path: string, languageFrom?: Model)
     content = null;
   }
   if (!content || content.kind !== "text") {
-    heads.get(path)?.dispose();
+    const stale = heads.get(path);
     heads.delete(path);
+    if (stale) disposeModel(stale);
     return null;
   }
   const existing = heads.get(path);

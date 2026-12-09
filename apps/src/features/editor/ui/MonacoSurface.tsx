@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef } from "react";
 import { cn } from "@/shared/lib";
+import { onModelRelease } from "../model/documents";
 import { monaco } from "../model/monaco";
 
 type Model = ReturnType<typeof monaco.editor.createModel>;
@@ -87,6 +88,21 @@ export function MonacoSurface({ mode, model, original, readOnly, onSave, onCurso
       shownModel.current = null;
     };
   }, []);
+
+  // A model about to be disposed must leave both editors first.
+  useEffect(
+    () =>
+      onModelRelease((released) => {
+        if (shownModel.current === released) {
+          editor.current?.setModel(null);
+          shownModel.current = null;
+        }
+        const pair = diff.current?.getModel();
+        if (pair && (pair.original === released || pair.modified === released)) diff.current?.setModel(null);
+        viewStates.current.delete(released);
+      }),
+    [],
+  );
 
   useEffect(() => {
     const code = editor.current;
