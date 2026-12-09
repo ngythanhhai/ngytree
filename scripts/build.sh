@@ -12,7 +12,9 @@ pnpm --dir apps install --frozen-lockfile
 
 if [[ "$(uname)" == "Darwin" ]]; then
   rustup target add aarch64-apple-darwin x86_64-apple-darwin
-  pnpm --dir apps tauri build --target universal-apple-darwin --bundles app,dmg
+  # CI=true makes Tauri skip the AppleScript that styles the .dmg window. Without it the build
+  # fails with "Finder got an error: AppleEvent timed out" unless Terminal may control Finder.
+  CI=true pnpm --dir apps tauri build --target universal-apple-darwin --bundles app,dmg
 else
   pnpm --dir apps tauri build
 fi
