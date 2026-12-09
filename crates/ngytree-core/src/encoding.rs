@@ -81,10 +81,12 @@ fn detect(bytes: &[u8]) -> (&'static Encoding, usize) {
     }
     if std::str::from_utf8(bytes).is_ok() {
         // ISO-2022-JP is 7-bit, so it is valid UTF-8; recognise its escape sequences.
+        // Any non-ASCII byte rules it out, so UTF-8 text that merely mentions one stays UTF-8.
         let jp_escape = [&b"\x1b$B"[..], b"\x1b$@", b"\x1b(J", b"\x1b$(D"];
-        if jp_escape
-            .iter()
-            .any(|sig| bytes.windows(sig.len()).any(|w| w == *sig))
+        if bytes.is_ascii()
+            && jp_escape
+                .iter()
+                .any(|sig| bytes.windows(sig.len()).any(|w| w == *sig))
         {
             return (ISO_2022_JP, 0);
         }
@@ -255,6 +257,13 @@ mod tests {
         assert_eq!(t.encoding, "ISO-2022-JP");
         assert_eq!(t.text, "日本");
         assert_eq!(encode("日本", "ISO-2022-JP", false).unwrap(), bytes);
+    }
+
+    #[test]
+    fn utf8_text_that_contains_an_iso_2022_jp_escape_stays_utf8() {
+        let t = text(decode("日本 \u{1b}$B literal".as_bytes(), None).unwrap());
+        assert_eq!(t.encoding, "UTF-8");
+        assert!(!t.lossy);
     }
 
     #[test]

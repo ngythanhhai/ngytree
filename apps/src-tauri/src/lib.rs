@@ -14,7 +14,7 @@ pub fn run() {
             let events = Arc::new(TauriSessionEvents {
                 app: app.handle().clone(),
             });
-            app.manage(SessionManager::new(events));
+            app.manage(Arc::new(SessionManager::new(events)));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -35,7 +35,7 @@ pub fn run() {
 
     app.run(|handle, event| {
         if let RunEvent::Exit = event {
-            handle.state::<SessionManager>().kill_all();
+            handle.state::<Arc<SessionManager>>().kill_all();
         }
     });
 }

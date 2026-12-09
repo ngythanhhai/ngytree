@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex};
 pub type SessionId = u32;
 
 /// Receives what a session produces. Called from background threads.
+///
+/// Events can arrive before `SessionManager::spawn` returns to its caller, so
+/// a consumer must be ready for an id it has not been told about yet.
 pub trait SessionEvents: Send + Sync + 'static {
     fn output(&self, id: SessionId, data: &[u8]);
     fn exit(&self, id: SessionId, code: Option<u32>);
@@ -30,14 +33,18 @@ pub struct SpawnOptions {
     pub args: Option<Vec<String>>,
 }
 
+/// Each part has its own lock, so a write blocked on a full PTY never holds up
+/// other sessions or this session's resize and kill.
 struct Session {
-    master: Box<dyn MasterPty + Send>,
-    writer: Box<dyn Write + Send>,
-    killer: Box<dyn ChildKiller + Send + Sync>,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    writer: Mutex<Box<dyn Write + Send>>,
+    killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 }
 
+type SessionMap = Mutex<HashMap<SessionId, Arc<Session>>>;
+
 pub struct SessionManager {
-    sessions: Arc<Mutex<HashMap<SessionId, Session>>>,
+    sessions: Arc<SessionMap>,
     next_id: AtomicU32,
     events: Arc<dyn SessionEvents>,
 }
@@ -63,6 +70,10 @@ fn session_err(e: impl std::fmt::Display) -> NgyError {
     NgyError::Session(e.to_string())
 }
 
+fn lock<T>(m: &Mutex<T>) -> Result<std::sync::MutexGuard<'_, T>> {
+    m.lock().map_err(session_err)
+}
+
 impl SessionManager {
     pub fn new(events: Arc<dyn SessionEvents>) -> Self {
         Self {
@@ -70,6 +81,13 @@ impl SessionManager {
             next_id: AtomicU32::new(1),
             events,
         }
+    }
+
+    fn get(&self, id: SessionId) -> Result<Arc<Session>> {
+        lock(&self.sessions)?
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| NgyError::NotFound(format!("No session {id}")))
     }
 
     pub fn spawn(&self, opts: SpawnOptions) -> Result<SessionId> {
@@ -110,23 +128,33 @@ impl SessionManager {
 
         let mut child = pair.slave.spawn_command(cmd).map_err(session_err)?;
         drop(pair.slave);
-        let mut reader = pair.master.try_clone_reader().map_err(session_err)?;
-        let writer = pair.master.take_writer().map_err(session_err)?;
-        let killer = child.clone_killer();
+
+        // From here on a failure must not leave the child running.
+        let setup = (|| -> Result<(Box<dyn Read + Send>, Session)> {
+            let reader = pair.master.try_clone_reader().map_err(session_err)?;
+            let writer = pair.master.take_writer().map_err(session_err)?;
+            let session = Session {
+                master: Mutex::new(pair.master),
+                writer: Mutex::new(writer),
+                killer: Mutex::new(child.clone_killer()),
+            };
+            Ok((reader, session))
+        })();
+        let (mut reader, session) = match setup {
+            Ok(parts) => parts,
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(e);
+            }
+        };
 
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        self.sessions.lock().map_err(session_err)?.insert(
-            id,
-            Session {
-                master: pair.master,
-                writer,
-                killer,
-            },
-        );
+        lock(&self.sessions)?.insert(id, Arc::new(session));
 
         let events = Arc::clone(&self.events);
         let sessions = Arc::clone(&self.sessions);
-        std::thread::Builder::new()
+        let started = std::thread::Builder::new()
             .name(format!("session-{id}"))
             .spawn(move || {
                 let mut buf = [0u8; 16 * 1024];
@@ -141,28 +169,33 @@ impl SessionManager {
                     map.remove(&id);
                 }
                 events.exit(id, code);
-            })
-            .map_err(session_err)?;
+            });
+        if let Err(e) = started {
+            if let Ok(mut map) = self.sessions.lock()
+                && let Some(s) = map.remove(&id)
+            {
+                // The child moved into the failed closure and is dropped there; stop it too.
+                if let Ok(mut killer) = s.killer.lock() {
+                    let _ = killer.kill();
+                }
+            }
+            return Err(session_err(e));
+        }
         Ok(id)
     }
 
     pub fn write(&self, id: SessionId, data: &[u8]) -> Result<()> {
-        let mut map = self.sessions.lock().map_err(session_err)?;
-        let s = map
-            .get_mut(&id)
-            .ok_or_else(|| NgyError::NotFound(format!("No session {id}")))?;
-        s.writer
+        let session = self.get(id)?;
+        let mut writer = lock(&session.writer)?;
+        writer
             .write_all(data)
-            .and_then(|_| s.writer.flush())
+            .and_then(|_| writer.flush())
             .map_err(session_err)
     }
 
     pub fn resize(&self, id: SessionId, cols: u16, rows: u16) -> Result<()> {
-        let map = self.sessions.lock().map_err(session_err)?;
-        let s = map
-            .get(&id)
-            .ok_or_else(|| NgyError::NotFound(format!("No session {id}")))?;
-        s.master
+        let session = self.get(id)?;
+        lock(&session.master)?
             .resize(PtySize {
                 rows: rows.max(1),
                 cols: cols.max(1),
@@ -174,17 +207,20 @@ impl SessionManager {
 
     /// Terminates the session's process. The exit event still fires once it is gone.
     pub fn kill(&self, id: SessionId) -> Result<()> {
-        let mut map = self.sessions.lock().map_err(session_err)?;
-        match map.get_mut(&id) {
-            Some(s) => s.killer.kill().map_err(session_err),
-            None => Ok(()),
+        match self.get(id) {
+            Ok(session) => lock(&session.killer)?.kill().map_err(session_err),
+            Err(_) => Ok(()),
         }
     }
 
     pub fn kill_all(&self) {
-        if let Ok(mut map) = self.sessions.lock() {
-            for s in map.values_mut() {
-                let _ = s.killer.kill();
+        let all: Vec<Arc<Session>> = match self.sessions.lock() {
+            Ok(map) => map.values().cloned().collect(),
+            Err(_) => return,
+        };
+        for session in all {
+            if let Ok(mut killer) = session.killer.lock() {
+                let _ = killer.kill();
             }
         }
     }
@@ -257,6 +293,18 @@ mod tests {
         let id = m.spawn(sh(dir.path().to_path_buf())).unwrap();
         m.kill(id).unwrap();
         assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
+    }
+
+    #[test]
+    fn resize_changes_the_terminal_size_the_shell_sees() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, events, rx) = manager();
+        let id = m.spawn(sh(dir.path().to_path_buf())).unwrap();
+        m.resize(id, 100, 30).unwrap();
+        m.write(id, b"stty size; exit 0\n").unwrap();
+        rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        let out = String::from_utf8_lossy(&events.out.lock().unwrap()).into_owned();
+        assert!(out.contains("30 100"), "{out}");
     }
 
     #[test]
