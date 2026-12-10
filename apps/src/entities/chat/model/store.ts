@@ -57,11 +57,16 @@ export async function refreshTranscript(chat: ChatRef, agent?: string): Promise<
   inflight.add(key);
   if (!current) setTranscript(key, { status: "loading" });
   try {
-    const knownSize = current?.status === "ready" ? current.size : null;
-    const next = agent
-      ? await chatReadAgent(chat.cwd, chat.id, agent, knownSize)
-      : await chatRead(chat.cwd, chat.id, knownSize);
-    if (next) setTranscript(key, { status: "ready", size: next.size, title: next.title, entries: next.entries });
+    const read = (knownSize: number | null) =>
+      agent ? chatReadAgent(chat.cwd, chat.id, agent, knownSize) : chatRead(chat.cwd, chat.id, knownSize);
+    const have = current?.status === "ready" ? current : null;
+    let next = await read(have?.size ?? null);
+    // Only the entries added since come back; if they do not line up with what is here, read it all.
+    if (next && next.from > 0 && (!have || have.entries.length < next.from)) next = await read(null);
+    if (next) {
+      const entries = next.from > 0 && have ? [...have.entries.slice(0, next.from), ...next.entries] : next.entries;
+      setTranscript(key, { status: "ready", size: next.size, title: next.title, entries });
+    }
   } catch (e) {
     if (isNgyError(e) && e.kind === "not_found") {
       // The agent writes the file with its first message; until then there is nothing to show.

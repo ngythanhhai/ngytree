@@ -37,8 +37,11 @@ export interface ChatEntry {
 }
 
 export interface ChatTranscript {
+  /** Bytes read so far, up to the last whole line. Pass it back as `knownSize`. */
   size: number;
   title: string;
+  /** How many entries the caller already has: `entries` comes after them. 0 for the whole conversation. */
+  from: number;
   entries: ChatEntry[];
 }
 

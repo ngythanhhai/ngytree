@@ -102,9 +102,14 @@ pub struct ChatEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatTranscript {
-    /// Size of the file that was read. Pass it back to skip unchanged reads.
+    /// Bytes of the file read so far, up to its last whole line. Pass it back:
+    /// an unchanged transcript then reads as `None`, a longer one sends only
+    /// what was added.
     pub size: u64,
     pub title: String,
+    /// How many entries the caller already has: `entries` comes after them.
+    /// 0 when `entries` is the whole conversation.
+    pub from: usize,
     pub entries: Vec<ChatEntry>,
 }
 
@@ -331,16 +336,8 @@ impl ClaudeStore {
         let path = self
             .find_transcript(cwd, id)
             .ok_or_else(|| NgyError::NotFound(format!("No transcript for chat {id}")))?;
-        let size = fs::metadata(&path)
-            .map_err(|e| NgyError::from_io(&path, &e))?
-            .len();
-        if known_size == Some(size) {
-            return Ok(None);
-        }
-        let parsed = read_transcript(&path, false).ok_or_else(|| {
-            NgyError::Unsupported(format!("Chat {id} could not be read; see the log"))
-        })?;
-        Ok(Some(transcript(parsed, size, cwd)))
+        read_since(&path, false, known_size, cwd)
+            .map_err(|e| e.unless_unreadable(format!("Chat {id} could not be read; see the log")))
     }
 
     /// The folder holding the subagents of chat `id`, next to its transcript.
@@ -401,16 +398,9 @@ impl ClaudeStore {
             .map(|dir| dir.join(format!("agent-{agent}.jsonl")))
             .filter(|p| p.is_file())
             .ok_or_else(|| NgyError::NotFound(format!("No transcript for agent {agent}")))?;
-        let size = fs::metadata(&path)
-            .map_err(|e| NgyError::from_io(&path, &e))?
-            .len();
-        if known_size == Some(size) {
-            return Ok(None);
-        }
-        let parsed = read_transcript(&path, true).ok_or_else(|| {
-            NgyError::Unsupported(format!("Agent {agent} could not be read; see the log"))
-        })?;
-        Ok(Some(transcript(parsed, size, cwd)))
+        read_since(&path, true, known_size, cwd).map_err(|e| {
+            e.unless_unreadable(format!("Agent {agent} could not be read; see the log"))
+        })
     }
 
     /// Finds Claude Code running under each `(session, shell pid)` pair.
@@ -459,23 +449,142 @@ impl ClaudeStore {
     }
 }
 
-/// A parsed transcript as the UI gets it: tool paths shortened against the
-/// folder the agent ran in, or `~`.
-fn transcript(mut parsed: Parsed, size: u64, cwd: &str) -> ChatTranscript {
-    let base = parsed.cwd.clone().unwrap_or_else(|| cwd.to_string());
-    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
-    for e in parsed
-        .entries
-        .iter_mut()
-        .filter(|e| e.kind == EntryKind::Tool)
-    {
-        e.text = relative_path(&e.text, &base, home.as_deref());
+/// Why a transcript read failed: the file could not be opened (an I/O error
+/// the UI can show), or its content is not understood (logged; the UI hides
+/// the conversation).
+enum ReadError {
+    Io(NgyError),
+    Unreadable,
+}
+
+impl ReadError {
+    fn unless_unreadable(self, message: String) -> NgyError {
+        match self {
+            Self::Io(e) => e,
+            Self::Unreadable => NgyError::Unsupported(message),
+        }
     }
-    ChatTranscript {
-        size,
-        title: parsed.title,
-        entries: parsed.entries,
+}
+
+/// What has been parsed of one transcript file. Claude Code only appends to
+/// a transcript, so a poll parses just the lines added since.
+struct Progress {
+    /// Bytes of whole lines parsed so far.
+    offset: u64,
+    /// The bytes right before `offset`, to notice a file that was rewritten
+    /// rather than appended to.
+    tail: Vec<u8>,
+    state: ParseState,
+    /// Entry counts at recent `offset`s a caller was sent, oldest first.
+    marks: VecDeque<(u64, usize)>,
+    /// Polls since this file was last read, to drop the least used first.
+    last_used: u64,
+}
+
+const TAIL_BYTES: usize = 64;
+const MARKS: usize = 16;
+/// Transcripts kept parsed at once; each holds its whole conversation.
+const PROGRESS_LIMIT: usize = 24;
+
+type ProgressCache = HashMap<(PathBuf, bool), Progress>;
+static PROGRESS: Mutex<Option<ProgressCache>> = Mutex::new(None);
+static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Reads a transcript, parsing only what was appended since the last read.
+/// `None` when the caller, at `known_size`, is already up to date.
+///
+/// Relies on transcripts only growing at the end, as Claude Code writes them.
+/// A file that was rewritten is noticed only when the bytes just before the
+/// last parsed offset changed, or it got shorter; an edit further up in a file
+/// that also grew is not seen until the transcript is read from the start again.
+fn read_since(
+    path: &Path,
+    sidechains: bool,
+    known_size: Option<u64>,
+    cwd: &str,
+) -> std::result::Result<Option<ChatTranscript>, ReadError> {
+    use std::io::{Read, Seek, SeekFrom};
+    let key = (path.to_path_buf(), sidechains);
+    let taken = PROGRESS
+        .lock()
+        .ok()
+        .and_then(|mut c| c.as_mut().and_then(|c| c.remove(&key)));
+    let mut file = fs::File::open(path).map_err(|e| ReadError::Io(NgyError::from_io(path, &e)))?;
+    let io = |e: std::io::Error| ReadError::Io(NgyError::from_io(path, &e));
+    let len = file.metadata().map_err(io)?.len();
+
+    // Keep what was parsed only if the file still starts with it.
+    let mut progress = taken
+        .filter(|p| p.offset <= len && still_ends_with(&mut file, p.offset, &p.tail))
+        .unwrap_or_else(|| Progress {
+            offset: 0,
+            tail: Vec::new(),
+            state: ParseState::default(),
+            marks: VecDeque::new(),
+            last_used: 0,
+        });
+    file.seek(SeekFrom::Start(progress.offset)).map_err(io)?;
+    let mut added = Vec::new();
+    file.read_to_end(&mut added).map_err(io)?;
+    // The agent may be writing the last line right now: only take whole lines.
+    let whole = added.iter().rposition(|&b| b == b'\n').map_or(0, |i| i + 1);
+    if whole > 0 {
+        let text = std::str::from_utf8(&added[..whole]).map_err(|e| {
+            warn_once(format!("{}: not UTF-8 ({e})", path.display()));
+            ReadError::Unreadable
+        })?;
+        if let Err(e) = progress.state.feed(text, sidechains) {
+            warn_once(format!("{}: {e}", path.display()));
+            return Err(ReadError::Unreadable);
+        }
+        progress.offset += whole as u64;
+        progress.tail = [progress.tail.as_slice(), &added[..whole]].concat();
+        let cut = progress.tail.len().saturating_sub(TAIL_BYTES);
+        progress.tail.drain(..cut);
     }
+
+    let offset = progress.offset;
+    let count = progress.state.entries.len();
+    let result = if known_size == Some(offset) {
+        None
+    } else {
+        // A caller at a size it was sent before gets only the entries added since.
+        let from = known_size
+            .and_then(|k| progress.marks.iter().find(|(o, _)| *o == k))
+            .map_or(0, |&(_, n)| n);
+        if progress.marks.back().map(|m| m.0) != Some(offset) {
+            progress.marks.push_back((offset, count));
+            if progress.marks.len() > MARKS {
+                progress.marks.pop_front();
+            }
+        }
+        Some(progress.state.transcript(offset, from, cwd))
+    };
+
+    progress.last_used = READS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut cache) = PROGRESS.lock() {
+        let cache = cache.get_or_insert_with(HashMap::new);
+        if cache.len() >= PROGRESS_LIMIT
+            && let Some(oldest) = cache
+                .iter()
+                .min_by_key(|(_, p)| p.last_used)
+                .map(|(k, _)| k.clone())
+        {
+            cache.remove(&oldest);
+        }
+        cache.insert(key, progress);
+    }
+    Ok(result)
+}
+
+/// Whether the `tail.len()` bytes before `offset` in `file` are `tail`.
+fn still_ends_with(file: &mut fs::File, offset: u64, tail: &[u8]) -> bool {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut found = vec![0; tail.len()];
+    file.seek(SeekFrom::Start(offset - tail.len() as u64))
+        .is_ok()
+        && file.read_exact(&mut found).is_ok()
+        && found == tail
 }
 
 /// One subagent from its `agent-<id>.meta.json`, or `None` (logged) when the
@@ -782,8 +891,98 @@ struct Parsed {
 
 type Shape<T> = std::result::Result<T, String>;
 
-/// Parses a transcript. Records of subagents (`isSidechain`) are skipped unless
-/// `sidechains`: a subagent's own transcript holds nothing else.
+/// A transcript parsed line by line, so lines appended later can be added.
+#[derive(Default)]
+struct ParseState {
+    entries: Vec<ChatEntry>,
+    ai_title: Option<String>,
+    /// The folder the agent started in: the first `cwd` a record names.
+    cwd: Option<String>,
+    /// Lines parsed so far, for error messages.
+    lines: usize,
+}
+
+impl ParseState {
+    /// Parses whole lines. Records of subagents (`isSidechain`) are skipped
+    /// unless `sidechains`: a subagent's own transcript holds nothing else.
+    fn feed(&mut self, complete: &str, sidechains: bool) -> Shape<()> {
+        for line in complete.lines() {
+            self.lines += 1;
+            if line.trim().is_empty() {
+                continue;
+            }
+            let number = self.lines;
+            let at_line = |e: String| format!("line {number}: {e}");
+            let v: Value =
+                serde_json::from_str(line).map_err(|e| at_line(format!("not JSON ({e})")))?;
+            if !v.is_object() {
+                return Err(at_line("not a JSON object".into()));
+            }
+            if !sidechains && v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+                continue;
+            }
+            if self.cwd.is_none() {
+                self.cwd = v.get("cwd").and_then(Value::as_str).map(str::to_string);
+            }
+            let id = v.get("uuid").and_then(Value::as_str).unwrap_or_default();
+            match v.get("type").and_then(Value::as_str) {
+                Some("ai-title") => {
+                    let title = v
+                        .get("aiTitle")
+                        .and_then(Value::as_str)
+                        .ok_or_else(|| at_line("ai-title without a string `aiTitle`".into()))?;
+                    self.ai_title = Some(title.to_string());
+                }
+                Some("user") => self.entries.extend(user_entries(&v, id).map_err(at_line)?),
+                Some("assistant") => self
+                    .entries
+                    .extend(assistant_entries(&v, id).map_err(at_line)?),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn title(&self) -> String {
+        self.ai_title
+            .clone()
+            .or_else(|| {
+                self.entries
+                    .iter()
+                    .find(|e| e.kind == EntryKind::User)
+                    .map(|e| first_line(&e.text).to_string())
+            })
+            .map_or_else(|| "Untitled".to_string(), |t| shorten(&t, TITLE_CHARS))
+    }
+
+    /// The entries from index `from` on as the UI gets them: tool paths
+    /// shortened against the folder the agent ran in, or `~`.
+    fn transcript(&self, size: u64, from: usize, cwd: &str) -> ChatTranscript {
+        let base = self.cwd.as_deref().unwrap_or(cwd);
+        let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+        let entries = self
+            .entries
+            .get(from..)
+            .unwrap_or_default()
+            .iter()
+            .map(|e| {
+                let mut e = e.clone();
+                if e.kind == EntryKind::Tool {
+                    e.text = relative_path(&e.text, base, home.as_deref());
+                }
+                e
+            })
+            .collect();
+        ChatTranscript {
+            size,
+            title: self.title(),
+            from,
+            entries,
+        }
+    }
+}
+
+/// Parses a whole transcript.
 fn parse_transcript(text: &str, sidechains: bool) -> Shape<Parsed> {
     // The agent may be writing the last line right now: only read whole lines.
     let complete = if text.ends_with('\n') {
@@ -791,51 +990,12 @@ fn parse_transcript(text: &str, sidechains: bool) -> Shape<Parsed> {
     } else {
         text.rsplit_once('\n').map_or("", |(done, _)| done)
     };
-    let mut entries = Vec::new();
-    let mut ai_title = None;
-    let mut cwd = None;
-    for (index, line) in complete.lines().enumerate() {
-        if line.trim().is_empty() {
-            continue;
-        }
-        let at_line = |e: String| format!("line {}: {e}", index + 1);
-        let v: Value =
-            serde_json::from_str(line).map_err(|e| at_line(format!("not JSON ({e})")))?;
-        if !v.is_object() {
-            return Err(at_line("not a JSON object".into()));
-        }
-        if !sidechains && v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
-            continue;
-        }
-        if cwd.is_none() {
-            cwd = v.get("cwd").and_then(Value::as_str).map(str::to_string);
-        }
-        let id = v.get("uuid").and_then(Value::as_str).unwrap_or_default();
-        match v.get("type").and_then(Value::as_str) {
-            Some("ai-title") => {
-                let title = v
-                    .get("aiTitle")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| at_line("ai-title without a string `aiTitle`".into()))?;
-                ai_title = Some(title.to_string());
-            }
-            Some("user") => entries.extend(user_entries(&v, id).map_err(at_line)?),
-            Some("assistant") => entries.extend(assistant_entries(&v, id).map_err(at_line)?),
-            _ => {}
-        }
-    }
-    let title = ai_title
-        .or_else(|| {
-            entries
-                .iter()
-                .find(|e| e.kind == EntryKind::User)
-                .map(|e| first_line(&e.text).to_string())
-        })
-        .map_or_else(|| "Untitled".to_string(), |t| shorten(&t, TITLE_CHARS));
+    let mut state = ParseState::default();
+    state.feed(complete, sidechains)?;
     Ok(Parsed {
-        title,
-        entries,
-        cwd,
+        title: state.title(),
+        cwd: state.cwd,
+        entries: state.entries,
     })
 }
 
@@ -1210,6 +1370,80 @@ mod tests {
         assert!(matches!(
             store.read(CWD, "00000000-0000-0000-0000-000000000000", None),
             Err(NgyError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn reads_only_what_was_appended() {
+        use std::io::Write;
+        let root = tempfile::tempdir().unwrap();
+        let store = ClaudeStore::new(root.path().to_path_buf());
+        let dir = root.path().join("projects").join(encode_cwd(CWD));
+        fs::create_dir_all(&dir).unwrap();
+        let id = "77777777-2222-3333-4444-555555555555";
+        let path = dir.join(format!("{id}.jsonl"));
+        fs::write(&path, sample()).unwrap();
+        let append = |text: &str| {
+            fs::OpenOptions::new()
+                .append(true)
+                .open(&path)
+                .unwrap()
+                .write_all(text.as_bytes())
+                .unwrap();
+        };
+        let reply = |uuid: &str, text: &str| {
+            line(serde_json::json!({"type": "assistant", "uuid": uuid,
+                "message": {"role": "assistant", "content": [{"type": "text", "text": text}]}}))
+        };
+
+        let first = store.read(CWD, id, None).unwrap().unwrap();
+        assert_eq!((first.from, first.entries.len()), (0, 6));
+
+        // A line added: only its entry comes back, after the six the caller has.
+        append(&reply("r1", "One more"));
+        let next = store.read(CWD, id, Some(first.size)).unwrap().unwrap();
+        assert_eq!(next.from, 6);
+        assert_eq!(
+            next.entries
+                .iter()
+                .map(|e| e.text.as_str())
+                .collect::<Vec<_>>(),
+            ["One more"]
+        );
+        assert_eq!(next.title, first.title);
+
+        // A line still being written is not read, and does not count as a change.
+        let whole = reply("r2", "Being written");
+        let (start, rest) = whole.split_at(20);
+        append(start);
+        assert!(store.read(CWD, id, Some(next.size)).unwrap().is_none());
+        append(rest);
+        let done = store.read(CWD, id, Some(next.size)).unwrap().unwrap();
+        assert_eq!((done.from, done.entries.len()), (7, 1));
+
+        // A caller with a size it was never sent gets everything.
+        let all = store.read(CWD, id, Some(3)).unwrap().unwrap();
+        assert_eq!((all.from, all.entries.len()), (0, 8));
+        let fresh = store.read(CWD, id, None).unwrap().unwrap();
+        assert_eq!((fresh.from, fresh.entries.len()), (0, 8));
+
+        // A file rewritten instead of appended to is read again from the start.
+        let rewritten = [
+            reply("x1", "Started over"),
+            reply("x2", "padding ".repeat(200).as_str()),
+        ]
+        .concat();
+        fs::write(&path, rewritten).unwrap();
+        let over = store.read(CWD, id, Some(done.size)).unwrap().unwrap();
+        assert_eq!(over.from, 0);
+        assert_eq!(over.entries[0].text, "Started over");
+        assert_eq!(over.entries.len(), 2);
+
+        // A broken line appended hides the conversation, as a broken file does.
+        append("oops\n");
+        assert!(matches!(
+            store.read(CWD, id, Some(over.size)),
+            Err(NgyError::Unsupported(_))
         ));
     }
 

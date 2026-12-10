@@ -6,7 +6,10 @@ export const chatLinks = () => call<ChatLink[]>("chat_links");
 /** Past chats of the repo at `root`, its subfolders and other worktrees included. */
 export const chatList = (root: string) => call<ChatSummary[]>("chat_list", { root });
 
-/** Resolves to `null` when the transcript is still `knownSize` bytes long. */
+/**
+ * A transcript; `null` when it is still `knownSize` bytes long. Given a size
+ * it sent before, the result holds only the entries added since (see `from`).
+ */
 export const chatRead = (cwd: string, id: string, knownSize: number | null) =>
   call<ChatTranscript | null>("chat_read", { cwd, id, knownSize });
 

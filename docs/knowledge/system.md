@@ -155,9 +155,9 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `session_kill` | `id` | nothing |
 | `chat_links` | none | `{ session, chat }[]`: the Claude Code chat running in each session |
 | `chat_list` | `root` | past chats of the repo, its subfolders and its worktrees, newest first |
-| `chat_read` | `cwd, id, known_size?` | the transcript, or `null` when it still has `known_size` bytes |
+| `chat_read` | `cwd, id, known_size?` | `{ size, title, from, entries }`, or `null` when it is still `known_size` bytes long. Given a `size` it sent before, `entries` holds only what was added and `from` says how many entries came before; `from` is 0 for the whole conversation. Only appended lines are parsed |
 | `chat_agents` | `cwd, id` | the subagents chat `id` started: `{ id, agentType, description, toolUseId?, state, depth, parentId?, startedAt?, updatedAt }[]`, in start order with each agent followed by the ones it started; one with no transcript yet comes last |
-| `chat_read_agent` | `cwd, id, agent, known_size?` | the subagent's transcript, or `null` when it still has `known_size` bytes |
+| `chat_read_agent` | `cwd, id, agent, known_size?` | the subagent's transcript, like `chat_read` |
 | `log_write` | `level, message` | nothing. Writes a line from the webview to the app log |
 
 Events: `session-output` `{ id, data }` (`data` is base64 of raw bytes) and `session-exit` `{ id, code }`.
