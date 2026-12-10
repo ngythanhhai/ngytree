@@ -11,6 +11,7 @@ import {
   UI_SIZE,
   useAppearance,
   type FontChoice,
+  type MenuLabels,
   type Palette,
 } from "@/shared/config";
 import { cn } from "@/shared/lib";
@@ -63,6 +64,11 @@ function Swatch({ palette, selected, onPick }: { palette: Palette; selected: boo
     </button>
   );
 }
+
+const MENU_LABELS: { id: MenuLabels; name: string }[] = [
+  { id: "text", name: "Text" },
+  { id: "icons", name: "Icons" },
+];
 
 function SizeStepper({
   value,
@@ -212,6 +218,26 @@ export function SettingsDialog({ open, onOpenChange }: { open: boolean; onOpenCh
             <div role="radiogroup" aria-label="Background" className="grid grid-cols-3 gap-1.5">
               {PALETTES.map((p) => (
                 <Swatch key={p.id} palette={p} selected={a.palette === p.id} onPick={() => a.set({ palette: p.id })} />
+              ))}
+            </div>
+          </Section>
+
+          <Section title="Menu labels" hint="Tabs such as Files and Changes show their name, or only an icon.">
+            <div role="radiogroup" aria-label="Menu labels" className="flex h-8 w-fit rounded-lg border border-input p-0.5">
+              {MENU_LABELS.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  role="radio"
+                  aria-checked={a.menuLabels === m.id}
+                  onClick={() => a.set({ menuLabels: m.id })}
+                  className={cn(
+                    "rounded-md px-3 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                    a.menuLabels === m.id ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  {m.name}
+                </button>
               ))}
             </div>
           </Section>

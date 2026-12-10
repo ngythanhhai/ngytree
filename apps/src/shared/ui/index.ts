@@ -6,6 +6,7 @@ export { ErrorBoundary } from "./error-boundary";
 export { Markdown, CodeBlock } from "./markdown";
 export { Collapse } from "./collapse";
 export { AutoHeight } from "./auto-height";
+export { MenuLabel } from "./menu-label";
 export {
   DropdownMenu,
   DropdownMenuTrigger,

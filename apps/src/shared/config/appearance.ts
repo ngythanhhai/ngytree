@@ -6,7 +6,11 @@ import { paletteById } from "./palettes";
 export const UI_SIZE = { min: 11, max: 16, default: 13 } as const;
 export const CODE_SIZE = { min: 10, max: 22, default: 13 } as const;
 
+/** How tab-like menus label their entries: with their name, or with an icon only. */
+export type MenuLabels = "text" | "icons";
+
 export interface Appearance {
+  menuLabels: MenuLabels;
   uiFont: string;
   uiSize: number;
   codeFont: string;
@@ -15,6 +19,7 @@ export interface Appearance {
 }
 
 export const DEFAULT_APPEARANCE: Appearance = {
+  menuLabels: "text",
   uiFont: "geist",
   uiSize: UI_SIZE.default,
   codeFont: "jetbrains-mono",
@@ -46,7 +51,14 @@ export const useAppearance = create<AppearanceState>()(
     {
       name: "ngytree.appearance",
       version: 1,
-      partialize: ({ uiFont, uiSize, codeFont, codeSize, palette }) => ({ uiFont, uiSize, codeFont, codeSize, palette }),
+      partialize: ({ menuLabels, uiFont, uiSize, codeFont, codeSize, palette }) => ({
+        menuLabels,
+        uiFont,
+        uiSize,
+        codeFont,
+        codeSize,
+        palette,
+      }),
     },
   ),
 );

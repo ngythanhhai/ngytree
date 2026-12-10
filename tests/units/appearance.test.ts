@@ -23,6 +23,16 @@ describe("appearance settings", () => {
     expect(useAppearance.getState().uiSize).toBe(DEFAULT_APPEARANCE.uiSize);
   });
 
+  it("shows menu names by default and remembers a switch to icons, until reset", () => {
+    expect(useAppearance.getState().menuLabels).toBe("text");
+    useAppearance.getState().set({ menuLabels: "icons" });
+    expect(useAppearance.getState().menuLabels).toBe("icons");
+    useAppearance.getState().set({ uiSize: 14 });
+    expect(useAppearance.getState().menuLabels).toBe("icons");
+    useAppearance.getState().reset();
+    expect(useAppearance.getState().menuLabels).toBe("text");
+  });
+
   it("writes fonts, root size and palette colours as CSS variables", () => {
     const vars: Record<string, string> = {};
     const root = { style: { setProperty: (k: string, v: string) => (vars[k] = v) } } as unknown as HTMLElement;
