@@ -211,6 +211,32 @@ describe("changes made on disk", () => {
     expect(meta("/r/l.txt")).toMatchObject({ dirty: false, changedOnDisk: false });
   });
 
+  it("shows a clean file that became binary as binary, and stops re-reading it", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/bin.txt");
+    fileStamp.mockResolvedValue({ size: 900, modified: 5000 });
+    readFile.mockResolvedValue({ kind: "binary", size: 900, modified: 5000 });
+    await refreshDocument("/r/bin.txt");
+    await vi.waitFor(() => expect(meta("/r/bin.txt")?.status).toBe("binary"));
+    expect(getModel("/r/bin.txt")).toBeUndefined();
+    const reads = readFile.mock.calls.length;
+    await refreshDocument("/r/bin.txt");
+    expect(readFile).toHaveBeenCalledTimes(reads);
+  });
+
+  it("keeps edits made while the read of a binary replacement was in flight", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/bin2.txt");
+    fileStamp.mockResolvedValue({ size: 900, modified: 5000 });
+    readFile.mockImplementationOnce(async () => {
+      edit("/r/bin2.txt", "mine");
+      return { kind: "binary", size: 900, modified: 5000 };
+    });
+    await refreshDocument("/r/bin2.txt");
+    expect(getModel("/r/bin2.txt")?.getValue()).toBe("mine");
+    expect(meta("/r/bin2.txt")).toMatchObject({ dirty: true, changedOnDisk: true });
+  });
+
   it("keeps unsaved edits and flags the file when it changed on disk", async () => {
     readFile.mockResolvedValueOnce(text("old"));
     await loadDocument("/r", "/r/m.txt");

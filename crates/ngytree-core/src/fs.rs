@@ -10,6 +10,7 @@ use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct DirEntryInfo {
@@ -413,13 +414,19 @@ fn write_atomic(target: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let (Some(dir), Some(name)) = (target.parent(), target.file_name()) else {
         return Err(std::io::Error::other("path has no parent folder"));
     };
+    // Unique per call: two saves of one file at once must not share a temp file.
+    static NEXT: AtomicU64 = AtomicU64::new(0);
     let tmp = dir.join(format!(
-        ".{}.ngytree-{}.tmp",
+        ".{}.ngytree-{}-{}.tmp",
         name.to_string_lossy(),
-        std::process::id()
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
     ));
     let written = (|| {
-        let mut file = fs::File::create(&tmp)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         if let Ok(meta) = fs::metadata(target) {
@@ -450,6 +457,35 @@ mod tests {
             FileContent::Text(t) => t.text,
             other => panic!("expected text, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn concurrent_saves_of_one_file_never_tear_it_or_leave_temp_files() {
+        let dir = tempdir().unwrap();
+        let target = dir.path().join("app.ts");
+        fs::write(&target, "old").unwrap();
+        let payloads: Vec<String> = (0..8).map(|i| format!("{i}").repeat(200_000)).collect();
+        std::thread::scope(|scope| {
+            for payload in &payloads {
+                let target = &target;
+                scope.spawn(move || {
+                    for _ in 0..10 {
+                        write_atomic(target, payload.as_bytes()).unwrap();
+                    }
+                });
+            }
+        });
+        let result = fs::read_to_string(&target).unwrap();
+        assert!(
+            payloads.contains(&result),
+            "the file holds one whole payload"
+        );
+        let names: Vec<_> = fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name())
+            .collect();
+        assert_eq!(names, ["app.ts"], "no temp file is left behind");
     }
 
     #[test]

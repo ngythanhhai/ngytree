@@ -60,7 +60,8 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
 
   // Added and untracked files have no HEAD version, so there is nothing to diff against.
   const canDiff = change !== undefined && ["modified", "renamed", "conflicted", "deleted"].includes(change.kind);
-  const deleted = change?.kind === "deleted";
+  // A deleted file with unsaved edits keeps its editor, so the edits stay in reach and savable.
+  const deleted = change?.kind === "deleted" && meta?.dirty !== true;
   const media = path ? mediaKind(path) : null;
   // Unsaved edits keep the editor reachable, as for a text file renamed to an image's name.
   const views = viewsFor({ media: media !== null, text: (path ? isTextMedia(path) : false) || meta?.dirty === true, canDiff, deleted });

@@ -141,6 +141,24 @@ function logIfSlow(path: string, size: number, readMs: number, modelMs: number) 
   }
 }
 
+/** Shows a file that is binary or too large as that: its editor model goes, so does the old text. */
+function showNotText(root: string, path: string, content: Exclude<FileContent, Text>, encoding: string | undefined) {
+  drop(path);
+  useDocs.getState().patch(path, {
+    root,
+    lossy: false,
+    error: undefined,
+    status: content.kind,
+    size: content.size,
+    encoding,
+    bom: undefined,
+    detected: undefined,
+    eol: undefined,
+    language: undefined,
+    dirty: false,
+  });
+}
+
 /**
  * Loads `path` into an editor model. Does nothing when it is already open,
  * unless `encoding` or `force` asks for a fresh read from disk.
@@ -163,18 +181,7 @@ export async function loadDocument(root: string, path: string, opts: { encoding?
       logIfSlow(path, content.size, read - started, performance.now() - read);
       return;
     }
-    drop(path);
-    patch(path, {
-      ...cleared,
-      status: content.kind,
-      size: content.size,
-      encoding: opts.encoding,
-      bom: undefined,
-      detected: undefined,
-      eol: undefined,
-      language: undefined,
-      dirty: false,
-    });
+    showNotText(root, path, content, opts.encoding);
   } catch (e) {
     if (requests.get(path) !== request) return;
     patch(path, { ...cleared, status: "error", error: errorMessage(e) });
@@ -275,10 +282,15 @@ export async function refreshDocument(path: string): Promise<void> {
       return;
     }
     const content = await readFile(doc.root, path, doc.encoding);
-    if (content.kind !== "text" || !current()) return;
+    if (!current()) return;
     // Edits made while the read was in flight win.
     if (isDirty(doc)) {
       markChangedOnDisk(path, doc);
+      return;
+    }
+    if (content.kind !== "text") {
+      // Now binary or too large: show it as that, instead of the old text and a read on every check.
+      showNotText(doc.root, path, content, doc.encoding);
       return;
     }
     const same = content.text.replace(/\r\n/g, "\n") === doc.model.getValue().replace(/\r\n/g, "\n");

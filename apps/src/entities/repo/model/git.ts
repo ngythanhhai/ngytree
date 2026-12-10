@@ -46,8 +46,10 @@ export async function refreshGit(root: string): Promise<void> {
       errors: { ...s.errors, [root]: undefined },
     }));
   } catch (e) {
+    // A failed poll must not wipe what was known: keep the last status and show the error.
+    // With nothing known yet, the folder counts as not a repo.
     useGit.setState((s) => ({
-      status: { ...s.status, [root]: NOT_A_REPO },
+      status: { ...s.status, [root]: s.status[root] ?? NOT_A_REPO },
       errors: { ...s.errors, [root]: errorMessage(e) },
     }));
   } finally {
