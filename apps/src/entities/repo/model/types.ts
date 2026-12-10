@@ -14,6 +14,12 @@ export interface GitEntry {
   path: string;
   kind: ChangeKind;
   staged: boolean;
+  /** The staged change (index column); null when nothing is staged. */
+  index: ChangeKind | null;
+  /** The change not staged yet (working tree column), untracked and conflicted files included. */
+  worktree: ChangeKind | null;
+  /** The path before a staged rename or copy. */
+  original: string | null;
 }
 
 export interface GitStatus {
@@ -24,4 +30,6 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   entries: GitEntry[];
+  /** Staged changes outside the opened folder (a folder inside a repo): a commit takes them too. */
+  staged_elsewhere: number;
 }

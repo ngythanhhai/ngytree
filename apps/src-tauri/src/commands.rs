@@ -139,6 +139,24 @@ pub async fn delete_entry(root: String, path: String) -> Result<()> {
     blocking(move || ngyfs::delete_entry(&PathBuf::from(root), &PathBuf::from(path))).await
 }
 
+/// Stages files, given relative to `root`.
+#[tauri::command]
+pub async fn git_stage(root: String, paths: Vec<String>) -> Result<()> {
+    blocking(move || git::stage(&PathBuf::from(root), &paths)).await
+}
+
+/// Takes files, given relative to `root`, out of the index.
+#[tauri::command]
+pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<()> {
+    blocking(move || git::unstage(&PathBuf::from(root), &paths)).await
+}
+
+/// Commits what is staged; returns the new commit's short hash.
+#[tauri::command]
+pub async fn git_commit(root: String, message: String) -> Result<String> {
+    blocking(move || git::commit(&PathBuf::from(root), &message)).await
+}
+
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<GitStatus> {
     blocking(move || git::status(&PathBuf::from(root))).await

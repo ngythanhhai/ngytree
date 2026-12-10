@@ -13,6 +13,7 @@ const status = (branch: string) => ({
   ahead: 0,
   behind: 0,
   entries: [],
+  staged_elsewhere: 0,
 });
 
 beforeEach(() => {
