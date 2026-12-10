@@ -12,7 +12,7 @@ import { pasteIntoTerminal, useSessions } from "@/entities/session";
 import { errorMessage } from "@/shared/api";
 import { basename, dirname, pastePaths, toast } from "@/shared/lib";
 import { destinationFor } from "../lib/move-target";
-import { holdsOpenRepo } from "./entry-guards";
+import { holdsOpenRepo, insideOtherRepo } from "./entry-guards";
 import type { Tree } from "./useTree";
 
 /** Pixels the pointer must travel before a press on a row becomes a drag. */
@@ -66,7 +66,7 @@ export function useEntryDrag(
   /** Moves `from` into `destDir`, with the open files, tree and git status following. Resolves whether it moved. */
   const moveInto = useCallback(
     async (from: string, destDir: string, undoing = false): Promise<boolean> => {
-      const blocked = holdsOpenRepo(from);
+      const blocked = holdsOpenRepo(from) ?? insideOtherRepo(from, root) ?? insideOtherRepo(destDir, root);
       if (blocked) {
         toast.error(blocked);
         return false;
@@ -98,10 +98,18 @@ export function useEntryDrag(
     [root, repo.name, tree, onRenamed],
   );
 
+  // One move or undo at a time: a second `⌘Z` (or a key held down) must not run on a half-finished first.
+  const busy = useRef(false);
   const undoMove = useCallback(async () => {
-    const move = takeLastMove(root);
-    if (!move) return;
-    await moveInto(move.to, dirname(move.from), true);
+    const move = lastMove(root);
+    if (!move || busy.current) return;
+    busy.current = true;
+    try {
+      // The record stays unless the move went back, so a failure (a name in the way) can be retried.
+      if (await moveInto(move.to, dirname(move.from), true)) takeLastMove(root);
+    } finally {
+      busy.current = false;
+    }
   }, [root, moveInto]);
 
   // Keep the latest callbacks for the listeners a drag installs.
@@ -132,6 +140,10 @@ export function useEntryDrag(
     return () => clearTimeout(timer);
   }, [hoverDest, root, expanded, open]);
 
+  /** Ends the drag in progress, if any. */
+  const cancelDrag = useRef<(() => void) | null>(null);
+  useEffect(() => () => cancelDrag.current?.(), []);
+
   const start = useCallback(
     (e: React.PointerEvent, entry: Entry) => {
       if (e.button !== 0 || e.ctrlKey) return;
@@ -140,6 +152,7 @@ export function useEntryDrag(
       let current: Dragging | null = null;
 
       const finish = () => {
+        cancelDrag.current = null;
         window.removeEventListener("pointermove", move);
         window.removeEventListener("pointerup", up);
         window.removeEventListener("pointercancel", cancel);
@@ -178,11 +191,14 @@ export function useEntryDrag(
         if (done.terminal !== null) {
           useSessions.getState().setActive(repo.id, done.terminal);
           pasteIntoTerminal(done.terminal, pastePaths([entry.path]));
-        } else if (done.dest !== null) {
-          void latest.current.moveInto(entry.path, done.dest);
+        } else if (done.dest !== null && !busy.current) {
+          const dest = done.dest;
+          busy.current = true;
+          void latest.current.moveInto(entry.path, dest).finally(() => (busy.current = false));
         }
       };
 
+      cancelDrag.current = finish;
       window.addEventListener("pointermove", move);
       window.addEventListener("pointerup", up);
       window.addEventListener("pointercancel", cancel);

@@ -342,7 +342,8 @@ pub fn move_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
     let display = dest_dir.join(name);
     let to = dest.join(name);
     if to == from {
-        return Ok(display.to_string_lossy().into_owned());
+        // Nothing moves; answer with the path it already has, not one through a symlinked folder.
+        return Ok(path.to_string_lossy().into_owned());
     }
     // A symlink to a folder is moved as the link, so only a real folder can contain its destination.
     if dest.starts_with(&from) && fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir()) {
@@ -698,7 +699,6 @@ mod tests {
         assert!(outside.path().join("o.txt").exists());
     }
 
-    #[cfg(unix)]
     #[test]
     fn moves_into_another_folder_without_overwriting() {
         let d = tempdir().unwrap();
@@ -725,10 +725,16 @@ mod tests {
         move_entry(r, &r.join("src/old"), r).unwrap();
         assert!(r.join("old/x.ts").is_file());
 
-        // Into the folder it is already in: no change.
+        // Into the folder it is already in: no change, and the path comes back as given.
         let same = move_entry(r, &r.join("lib/a.ts"), &r.join("lib")).unwrap();
         assert_eq!(Path::new(&same), r.join("lib/a.ts"));
         assert!(r.join("lib/a.ts").is_file());
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(r.join("lib"), r.join("alias")).unwrap();
+            let same = move_entry(r, &r.join("lib/a.ts"), &r.join("alias")).unwrap();
+            assert_eq!(Path::new(&same), r.join("lib/a.ts"));
+        }
     }
 
     #[test]
@@ -767,6 +773,7 @@ mod tests {
         assert!(r.join("f.txt").is_file() && r.join("a/b").is_dir());
     }
 
+    #[cfg(unix)]
     #[test]
     fn renames_a_symlink_not_its_target() {
         let d = tempdir().unwrap();
