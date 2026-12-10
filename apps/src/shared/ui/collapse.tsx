@@ -7,6 +7,10 @@ const DURATION_MS = 200;
 /**
  * Slides its content open and closed. Closed content is unmounted once the
  * slide ends, so whatever it polls stops too.
+ *
+ * While it slides it carries `data-animating`: a scroll area inside should hide
+ * its overflow then (`in-data-animating:overflow-hidden`), or its scrollbar
+ * flashes as the height passes through sizes smaller than the content.
  */
 export function Collapse({
   open,
@@ -21,32 +25,47 @@ export function Collapse({
 }) {
   const [mounted, setMounted] = useState(open);
   const [expanded, setExpanded] = useState(open);
+  const [animating, setAnimating] = useState(false);
 
   useEffect(() => {
+    let frame = 0;
     if (open) {
       setMounted(true);
       // Let the closed state paint first, or there is nothing to animate from.
-      let frame = requestAnimationFrame(() => {
-        frame = requestAnimationFrame(() => setExpanded(true));
+      frame = requestAnimationFrame(() => {
+        frame = requestAnimationFrame(() => {
+          setAnimating(true);
+          setExpanded(true);
+        });
       });
-      return () => cancelAnimationFrame(frame);
+    } else {
+      setAnimating(true);
+      setExpanded(false);
     }
-    setExpanded(false);
-    const timer = setTimeout(() => setMounted(false), DURATION_MS);
-    return () => clearTimeout(timer);
+    const timer = setTimeout(() => {
+      setAnimating(false);
+      if (!open) setMounted(false);
+    }, DURATION_MS + 40);
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(timer);
+    };
   }, [open]);
 
   if (!mounted) return null;
+  const settled = expanded && !animating;
   return (
     <div
       inert={!open}
+      data-animating={animating || undefined}
       className={cn(
         "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
         expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         className,
       )}
     >
-      <div className={cn("min-h-0 overflow-hidden", innerClassName)}>{children}</div>
+      {/* Clip only while moving or shut, so focus rings inside are not cut off once open. */}
+      <div className={cn("min-h-0", !settled && "overflow-hidden", innerClassName)}>{children}</div>
     </div>
   );
 }

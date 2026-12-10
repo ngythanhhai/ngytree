@@ -74,7 +74,7 @@ export function ChatHistory({ cwd }: { cwd: string }) {
         {open && items && <span className="ml-auto text-[11px] text-dim tabular-nums">{past.length}</span>}
       </button>
       <Collapse open={open} className="min-h-0" innerClassName="flex flex-col">
-        <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
+        <ul className="min-h-0 flex-1 overflow-y-auto p-1.5 in-data-animating:overflow-hidden">
           {items === null ? (
             <li className="px-2 py-1 text-[11.5px] text-dim">Loading…</li>
           ) : past.length === 0 ? (
