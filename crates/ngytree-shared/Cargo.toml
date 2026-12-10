@@ -1,0 +1,11 @@
+[package]
+name = "ngytree-shared"
+description = "Types and utilities shared across NgyTree crates."
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+
+[dev-dependencies]
+serde_json = "1.0.157"

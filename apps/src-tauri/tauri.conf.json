@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "pier",
-  "version": "0.1.0",
-  "identifier": "dev.pier.app",
+  "productName": "NgyTree",
+  "version": "1.0.0",
+  "identifier": "dev.ngyth.ngytree",
   "build": {
     "beforeDevCommand": "pnpm dev",
     "devUrl": "http://localhost:1420",
@@ -12,13 +12,16 @@
   "app": {
     "windows": [
       {
-        "title": "pier",
-        "width": 800,
-        "height": 600
+        "title": "NgyTree",
+        "width": 1360,
+        "height": 860,
+        "minWidth": 960,
+        "minHeight": 560
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: ngymedia: http://ngymedia.localhost; media-src ngymedia: http://ngymedia.localhost; font-src 'self' data:; worker-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'; form-action 'none'",
+      "dangerousDisableAssetCspModification": ["style-src"]
     }
   },
   "bundle": {
