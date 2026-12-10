@@ -15,14 +15,16 @@ function HistoryRow({ chat, expanded, onToggle }: { chat: ChatSummary; expanded:
         aria-expanded={expanded}
         onClick={onToggle}
         title={chat.title}
+        // Same shape as a session row, so both timelines line up on one rail.
         className={cn(
-          "flex h-8 w-full items-center gap-1.5 rounded-md px-2 text-left text-[12.5px] outline-none hover:bg-accent/50 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60",
-          expanded ? "text-foreground" : "text-muted-foreground",
+          "flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          expanded ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
         )}
       >
-        <ChevronRightIcon className={cn("size-3.5 shrink-0 text-dim transition-transform", expanded && "rotate-90")} />
+        <span aria-hidden className="size-2 shrink-0 rounded-full border border-dim" />
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
         <span className="shrink-0 text-[11px] text-dim tabular-nums">{relativeTime(chat.updatedAt)}</span>
+        <ChevronRightIcon className={cn("size-3.5 shrink-0 text-dim transition-transform", expanded && "rotate-90")} />
       </button>
       {expanded && (
         <ErrorBoundary area="History timeline">
@@ -53,14 +55,17 @@ export function ChatHistory({ cwd }: { cwd: string }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex h-9 shrink-0 items-center gap-1.5 px-3 text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset"
+        className={cn(
+          "flex h-9 shrink-0 items-center gap-1.5 px-3 text-left outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
+          open && "border-b",
+        )}
       >
         <ChevronRightIcon className={cn("size-3.5 text-dim transition-transform", open && "rotate-90")} />
         <span className="font-medium">History</span>
         {open && items && <span className="ml-auto text-[11px] text-dim tabular-nums">{past.length}</span>}
       </button>
       {open && (
-        <ul className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+        <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {items === null ? (
             <li className="px-2 py-1 text-[11.5px] text-dim">Loading…</li>
           ) : past.length === 0 ? (
