@@ -68,7 +68,8 @@ export const useSelection = create<SelectionState>((set) => ({
         changed = true;
         byRoot[root] = {
           ...prev,
-          open: prev.open.map((p) => movedPath(p, from, to)),
+          // A tab already at the new path (its file was gone on disk) merges with the moved one.
+          open: [...new Set(prev.open.map((p) => movedPath(p, from, to)))],
           path: prev.path === undefined ? undefined : movedPath(prev.path, from, to),
         };
       }

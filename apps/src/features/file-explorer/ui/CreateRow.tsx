@@ -39,7 +39,7 @@ export function CreateRow({
 
   const submit = async () => {
     if (busy.current) return;
-    if (!value.trim() || value === initial) return onCancel();
+    if (!value.trim() || value.trim() === initial) return onCancel();
     busy.current = true;
     try {
       await onSubmit(value);

@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
 import { deleteEntry, renameEntry, unsavedFilesUnder, useSelection, type EntryKind } from "@/entities/file";
-import { badgeFor, refreshGit, type GitEntry, type Repo } from "@/entities/repo";
+import { badgeFor, refreshGit, useRepos, type GitEntry, type Repo } from "@/entities/repo";
 import { errorMessage, revealInFileManager } from "@/shared/api";
 import { basename, cn, dirname, relativeTo, toast } from "@/shared/lib";
 import {
@@ -89,6 +89,12 @@ export interface EntryChanges {
   onDeleted: (path: string) => void;
 }
 
+/** Why `path` may not be renamed or deleted from the tree: it is, or holds, another open repo. */
+function holdsOpenRepo(path: string): string | null {
+  const repo = useRepos.getState().repos.find((r) => r.path === path || r.path.startsWith(`${path}/`));
+  return repo ? `${repo.name} is open in NgyTree; close it first` : null;
+}
+
 export function FileTree({
   repo,
   tree,
@@ -114,6 +120,13 @@ export function FileTree({
   const submitRename = async (name: string) => {
     const from = tree.renaming;
     if (!from) return;
+    const blocked = holdsOpenRepo(from);
+    if (blocked) throw new Error(blocked);
+    const target = `${dirname(from)}/${name.trim()}`;
+    // The file there is gone on disk but still open with edits: the rename would drop them.
+    if (target !== from && unsavedFilesUnder(target).length > 0) {
+      throw new Error(`${basename(target)} is open with unsaved changes; save or close it first`);
+    }
     const to = await renameEntry(repo.path, from, name);
     tree.cancelRename();
     tree.renamed(from, to);
@@ -125,6 +138,11 @@ export function FileTree({
     if (!deleting) return;
     const { path } = deleting;
     setDeleting(null);
+    const blocked = holdsOpenRepo(path);
+    if (blocked) {
+      toast.error(blocked);
+      return;
+    }
     try {
       await deleteEntry(repo.path, path);
     } catch (e) {

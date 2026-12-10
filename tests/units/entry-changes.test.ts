@@ -33,6 +33,12 @@ describe("selection after a rename or delete on disk", () => {
     expect(useSelection.getState().byRoot["/r"]).toMatchObject({ open: ["/r/a.ts", "/r/d.ts"], path: "/r/d.ts" });
   });
 
+  it("merges a tab already at the new path with the moved one", () => {
+    open("/r", "/r/a.ts", "/r/b.ts");
+    useSelection.getState().renamed("/r/a.ts", "/r/b.ts");
+    expect(useSelection.getState().byRoot["/r"]?.open).toEqual(["/r/b.ts"]);
+  });
+
   it("leaves the state alone when no open tab is affected", () => {
     open("/r", "/r/a.ts");
     const before = useSelection.getState().byRoot;

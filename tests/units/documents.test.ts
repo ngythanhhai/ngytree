@@ -351,6 +351,15 @@ describe("renameDocuments", () => {
     expect(getModel("/r/srcx/c.ts")?.getValue()).toBe("c");
   });
 
+  it("keeps the file and its edits when the new path is the same", async () => {
+    readFile.mockResolvedValueOnce(text("same"));
+    await loadDocument("/r", "/r/rn/same.txt");
+    edit("/r/rn/same.txt", "kept");
+    renameDocuments("/r/rn/same.txt", "/r/rn/same.txt");
+    expect(getModel("/r/rn/same.txt")?.getValue()).toBe("kept");
+    expect(meta("/r/rn/same.txt")?.dirty).toBe(true);
+  });
+
   it("drops a read of the old path still in flight", async () => {
     let finish: (v: unknown) => void = () => {};
     readFile.mockReturnValueOnce(new Promise((r) => (finish = r)));

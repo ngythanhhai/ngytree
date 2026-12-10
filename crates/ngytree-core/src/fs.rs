@@ -167,6 +167,11 @@ pub fn write_file(
     Ok(stamp_of(&meta))
 }
 
+/// `.git` in any case: macOS disks usually ignore case.
+fn is_git_dir(name: impl AsRef<std::ffi::OsStr>) -> bool {
+    name.as_ref().eq_ignore_ascii_case(".git")
+}
+
 fn validate_segments(name: &str) -> Result<Vec<&str>> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -177,7 +182,7 @@ fn validate_segments(name: &str) -> Result<Vec<&str>> {
     }
     let segments: Vec<&str> = trimmed.split('/').collect();
     for seg in &segments {
-        if seg.is_empty() || *seg == "." || *seg == ".." || *seg == ".git" {
+        if seg.is_empty() || *seg == "." || *seg == ".." || is_git_dir(seg) {
             return Err(NgyError::InvalidInput(format!("Invalid name: {trimmed}")));
         }
     }
@@ -254,12 +259,16 @@ fn movable_entry(root: &Path, path: &Path) -> Result<PathBuf> {
     let parent = resolve_existing(root, parent)?;
     let real = parent.join(name);
     fs::symlink_metadata(&real).map_err(|e| NgyError::from_io(path, &e))?;
-    if real == canonical_root(root)? {
+    let root = canonical_root(root)?;
+    if real == root {
         return Err(NgyError::InvalidInput(
             "The repo folder itself cannot be changed here".into(),
         ));
     }
-    if name == ".git" {
+    let inside_git = real
+        .strip_prefix(&root)
+        .is_ok_and(|rel| rel.components().any(|c| is_git_dir(c.as_os_str())));
+    if inside_git {
         return Err(NgyError::InvalidInput(
             "The .git folder cannot be changed here".into(),
         ));
@@ -284,18 +293,46 @@ pub fn rename_entry(root: &Path, path: &Path, new_name: &str) -> Result<String> 
     if to == from {
         return Ok(display.to_string_lossy().into_owned());
     }
-    // On a case-insensitive disk `a.txt` -> `A.txt` finds the file itself, which is fine.
+    let exists = || NgyError::AlreadyExists(format!("{} already exists", display.display()));
+    // On a case-insensitive disk `a.txt` -> `A.txt` finds the file itself, which is
+    // fine. A hard link to it under another name is not: renaming would do nothing.
+    let case_only = from
+        .file_name()
+        .is_some_and(|old| old.to_string_lossy().to_lowercase() == new_name.to_lowercase());
     if let Ok(existing) = fs::symlink_metadata(&to) {
         let same = fs::symlink_metadata(&from).is_ok_and(|m| same_file(&m, &existing));
-        if !same {
-            return Err(NgyError::AlreadyExists(format!(
-                "{} already exists",
-                display.display()
-            )));
+        if !(same && case_only) {
+            return Err(exists());
         }
+        fs::rename(&from, &to).map_err(|e| NgyError::from_io(path, &e))?;
+    } else {
+        rename_no_replace(&from, &to).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => exists(),
+            _ => NgyError::from_io(path, &e),
+        })?;
     }
-    fs::rename(&from, &to).map_err(|e| NgyError::from_io(path, &e))?;
     Ok(display.to_string_lossy().into_owned())
+}
+
+/// `rename` that fails instead of replacing an entry created at `to` after the
+/// check above, as by an agent writing files at the same moment.
+#[cfg(target_os = "macos")]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
+    let (from, to) = (c(from)?, c(to)?);
+    // SAFETY: both are valid NUL-terminated paths that outlive the call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)
 }
 
 #[cfg(unix)]
@@ -505,7 +542,7 @@ mod tests {
             Err(NgyError::AlreadyExists(_))
         ));
         assert_eq!(fs::read_to_string(r.join("src/b.ts")).unwrap(), "b");
-        for bad in ["", "x/y", "..", ".git", "a\\b"] {
+        for bad in ["", "x/y", "..", ".git", ".GIT", "a\\b"] {
             assert!(
                 matches!(
                     rename_entry(r, &r.join("src/c.ts"), bad),
@@ -522,6 +559,13 @@ mod tests {
                 .unwrap()
                 .any(|e| e.unwrap().file_name() == "C.ts")
         );
+        // A hard link to the same file under another name still counts as taken.
+        fs::hard_link(r.join("src/C.ts"), r.join("src/link.ts")).unwrap();
+        assert!(matches!(
+            rename_entry(r, &r.join("src/C.ts"), "link.ts"),
+            Err(NgyError::AlreadyExists(_))
+        ));
+        assert!(r.join("src/C.ts").exists());
         assert!(matches!(
             rename_entry(r, &r.join("src/missing.ts"), "m.ts"),
             Err(NgyError::NotFound(_))
@@ -545,6 +589,17 @@ mod tests {
             delete_entry(r, &r.join(".git")),
             Err(NgyError::InvalidInput(_))
         ));
+        fs::write(r.join(".git/HEAD"), "ref").unwrap();
+        for inside in [".GIT", ".git/HEAD"] {
+            assert!(
+                matches!(
+                    delete_entry(r, &r.join(inside)),
+                    Err(NgyError::InvalidInput(_))
+                ),
+                "{inside}"
+            );
+        }
+        assert!(r.join(".git/HEAD").exists());
         assert!(matches!(
             delete_entry(r, &outside.path().join("o.txt")),
             Err(NgyError::OutsideRoot(_))

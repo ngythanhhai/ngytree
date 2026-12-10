@@ -213,6 +213,8 @@ function forgetReads(path: string) {
  * history starts over. Files not loaded as text are dropped and reload.
  */
 export function renameDocuments(from: string, to: string) {
+  // Same path (a name that differed only by spaces): moving would drop the models it keeps.
+  if (from === to) return;
   const paths = new Set([...docs.keys(), ...Object.keys(useDocs.getState().docs)]);
   for (const old of paths) {
     if (!isAtOrUnder(old, from)) continue;
