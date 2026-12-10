@@ -36,6 +36,8 @@ pub struct SpawnOptions {
 /// Each part has its own lock, so a write blocked on a full PTY never holds up
 /// other sessions or this session's resize and kill.
 struct Session {
+    /// Process id of the program the session runs, when the platform reports one.
+    pid: Option<u32>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
@@ -134,6 +136,7 @@ impl SessionManager {
             let reader = pair.master.try_clone_reader().map_err(session_err)?;
             let writer = pair.master.take_writer().map_err(session_err)?;
             let session = Session {
+                pid: child.process_id(),
                 master: Mutex::new(pair.master),
                 writer: Mutex::new(writer),
                 killer: Mutex::new(child.clone_killer()),
@@ -210,6 +213,17 @@ impl SessionManager {
         match self.get(id) {
             Ok(session) => lock(&session.killer)?.kill().map_err(session_err),
             Err(_) => Ok(()),
+        }
+    }
+
+    /// `(session, pid)` for every running session whose process id is known.
+    pub fn pids(&self) -> Vec<(SessionId, u32)> {
+        match self.sessions.lock() {
+            Ok(map) => map
+                .iter()
+                .filter_map(|(id, s)| s.pid.map(|pid| (*id, pid)))
+                .collect(),
+            Err(_) => Vec::new(),
         }
     }
 
@@ -291,6 +305,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (m, _events, rx) = manager();
         let id = m.spawn(sh(dir.path().to_path_buf())).unwrap();
+        assert!(m.pids().iter().any(|(sid, pid)| *sid == id && *pid > 0));
         m.kill(id).unwrap();
         assert!(rx.recv_timeout(Duration::from_secs(10)).is_ok());
     }

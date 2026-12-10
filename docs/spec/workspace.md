@@ -7,9 +7,12 @@ A window holds several repos. Each repo has its own file tree and its own termin
 │ [ngytree] [ngytype] [api]  +                    repo bar │
 ├───────────┬──────────────────────────────┬───────────────┤
 │ Files     │ [Terminal] [File]            │ Sessions   +  │
-│ Changes   │                              │ ● zsh 1       │
-│ ▾ src     │   terminal, or editor / diff │ ○ pnpm dev    │
-│   a.ts  M │                              │               │
+│ Changes   │                              │ ● claude    ⌄ │
+│ ▾ src     │   terminal, or editor / diff │ │● Fix login… │
+│   a.ts  M │                              │ │○ Found it…  │
+│           │                              │ │▪ Bash git s │
+│           │                              │ ○ pnpm dev    │
+│           │                              │ ▸ History     │
 ├───────────┴──────────────────────────────┴───────────────┤
 │ repo · branch ↑1 ↓0 · 3 changes · 2 sessions   UTF-8 Ln 4│
 └──────────────────────────────────────────────────────────┘
@@ -19,6 +22,12 @@ A window holds several repos. Each repo has its own file tree and its own termin
 - **Left sidebar**: `Files` is the folder tree (lazy, right-click to create a file or folder). `Changes` lists files git reports as changed.
 - **Center**: two tabs, `Terminal` (the selected session) and `File`. Clicking a file selects the `File` tab.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
+  - When Claude Code runs in a session, clicking the session (or its chevron) opens the chat as a timeline below it; clicking the selected session again closes it. The timeline shows one short line per prompt (filled dot), reply (hollow dot), tool call or `!` shell command (square). The latest 30 show first; "Show earlier" adds more. Commands have a copy button.
+  - Clicking a line opens it in full in a dialog: Markdown rendered, every code block and command with a copy button, `←` / `→` to step through the chat.
+  - **History**, collapsed at the bottom, lists earlier Claude Code chats of the repo (newest first, up to 50): those started in the repo folder, in a subfolder, or in another git worktree of the repo. A chat outside the repo root is labelled with its subfolder, or a branch icon and the worktree's folder name. Each opens the same timeline. Chats running in a session are not repeated there.
+  - Tool lines show file paths relative to the folder the chat ran in, or under `~`.
+  - History, and every timeline, slides open and closed. While a chat loads, placeholder lines pulse on the rail; then its lines fade in one after another, and the timeline's height follows its content smoothly as messages arrive. No motion when the system asks for reduced motion.
+  - The chat comes from Claude Code's own files: `~/.claude/sessions/<pid>.json` links a process to its chat, `~/.claude/projects/<folder>/<id>.jsonl` holds the transcript (`$CLAUDE_CONFIG_DIR` replaces `~/.claude`). The format is internal to Claude Code: a transcript NgyTree cannot understand is hidden, never shown half-broken, and the reason goes to the log. Codex and Antigravity are not read yet.
 - **File tab**:
   - A file git reports as changed opens as a diff (HEAD on the left, working copy on the right, editable). Any other file opens as a plain editor.
   - Monaco provides find and replace with regex, case and whole-word toggles (`Cmd+F`, `Cmd+Option+F`).
@@ -39,6 +48,8 @@ A window holds several repos. Each repo has its own file tree and its own termin
 On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` keys still reach the shell.
 
 ## Notes
+
+- The app writes a log to `~/Library/Logs/dev.ngyth.ngytree/ngytree.log` on macOS (the platform's app log folder elsewhere). At 2 MB it moves to `ngytree.1.log`. It records unreadable chats, UI areas that crashed and were hidden, and panics.
 
 - Unsaved edits live in an editor model per file, so switching files or tabs keeps them. Closing the app does not.
 - A file is opened read-only when its bytes are not valid in the chosen encoding, so a save can never write replacement characters.

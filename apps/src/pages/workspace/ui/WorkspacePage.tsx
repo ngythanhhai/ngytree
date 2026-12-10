@@ -1,15 +1,17 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { ChatHistory } from "@/features/chat-history";
 import { FileTab } from "@/features/editor";
 import { FileExplorer } from "@/features/file-explorer";
 import { openRepoFolder, RepoBar } from "@/features/repo-bar";
 import { SessionList } from "@/features/session-list";
 import { StatusBar } from "@/features/status-bar";
 import { TerminalHost } from "@/features/terminal";
+import { useChatLinkPolling } from "@/entities/chat";
 import { useSelection } from "@/entities/file";
 import { useActiveRepo, useGitPolling, useRepos } from "@/entities/repo";
 import { startSession, useSessions } from "@/entities/session";
 import { cn, usePanelWidth } from "@/shared/lib";
-import { ResizeHandle } from "@/shared/ui";
+import { ErrorBoundary, ResizeHandle } from "@/shared/ui";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
 import { EmptyState } from "./EmptyState";
@@ -22,9 +24,10 @@ export function WorkspacePage() {
   // The editor is heavy: mount it on first use, then keep it so its state survives tab switches.
   const [fileTabUsed, setFileTabUsed] = useState(false);
   const left = usePanelWidth("files", 264, 180, 480, "right");
-  const right = usePanelWidth("sessions", 224, 160, 400, "left");
+  const right = usePanelWidth("sessions", 272, 160, 560, "left");
 
   useGitPolling(repo?.path ?? null);
+  useChatLinkPolling(useSessions((s) => s.sessions.some((x) => x.status === "running")));
 
   const selection = useSelection((s) => (repo ? s.byRoot[repo.path] : undefined));
   const seen = useRef<{ repoId: string | null; seq: number | undefined }>({ repoId: null, seq: undefined });
@@ -101,9 +104,12 @@ export function WorkspacePage() {
             </div>
           </main>
 
-          <aside className="relative shrink-0 border-l bg-panel" style={{ width: right.width }}>
+          <aside className="relative flex shrink-0 flex-col border-l bg-panel" style={{ width: right.width }}>
             <ResizeHandle onPointerDown={right.onPointerDown} className="-left-[3px]" />
             <SessionList repo={repo} onSelect={() => setTab("terminal")} />
+            <ErrorBoundary key={repo.path} area="Chat history">
+              <ChatHistory cwd={repo.path} />
+            </ErrorBoundary>
           </aside>
         </div>
       )}

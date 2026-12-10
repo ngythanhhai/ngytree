@@ -1,8 +1,10 @@
-import { useMemo } from "react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { useMemo, useState } from "react";
+import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
+import { ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
 import { closeSession, sessionName, startSession, useSessions, type Session } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { cn } from "@/shared/lib";
+import { Collapse, ErrorBoundary } from "@/shared/ui";
 
 function Dot({ session }: { session: Session }) {
   if (session.status === "exited") {
@@ -19,14 +21,99 @@ function Dot({ session }: { session: Session }) {
   );
 }
 
+/** A session row. When Claude Code runs in it, a chevron opens its chat as a timeline below. */
+function SessionRow({
+  session: s,
+  active,
+  expanded,
+  onToggle,
+  onSelect,
+}: {
+  session: Session;
+  active: boolean;
+  expanded: boolean;
+  /** Opens or closes the chat; flips it when `open` is not given. */
+  onToggle: (open?: boolean) => void;
+  onSelect: () => void;
+}) {
+  const chat = useChats((st) => st.links[s.id]);
+  const hidden = useChatHidden(chat);
+  const hasChat = !!chat && !hidden && s.status === "running";
+  // Clicking the row selects the session and opens its chat. Clicking the
+  // selected row with its chat open closes the chat again.
+  const activate = () => {
+    onSelect();
+    if (hasChat) onToggle(!(active && expanded));
+  };
+
+  return (
+    <li>
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={activate}
+        onKeyDown={(e) => {
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            activate();
+          }
+        }}
+        className={cn(
+          "group flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
+        )}
+      >
+        <Dot session={s} />
+        <span className="min-w-0 flex-1 truncate">{sessionName(s)}</span>
+        {s.status === "exited" && <span className="text-[11px] text-dim">{s.exitCode ? `exit ${s.exitCode}` : "exited"}</span>}
+        {hasChat && (
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={expanded ? "Hide Claude Code chat" : "Show Claude Code chat"}
+            title={expanded ? "Hide chat" : "Show chat"}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggle();
+            }}
+            className="grid size-5 shrink-0 place-items-center rounded text-dim outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+          >
+            <ChevronRightIcon className={cn("size-3.5 transition-transform duration-200", expanded && "rotate-90")} />
+          </button>
+        )}
+        <button
+          type="button"
+          aria-label={`Close ${sessionName(s)}`}
+          title="Close session"
+          onClick={(e) => {
+            e.stopPropagation();
+            closeSession(s.id);
+          }}
+          className="grid size-5 shrink-0 place-items-center rounded text-dim opacity-0 hover:bg-background hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          <XIcon className="size-3.5" />
+        </button>
+      </div>
+      {hasChat && (
+        <Collapse open={expanded}>
+          <ErrorBoundary key={chat.id} area="Session chat timeline">
+            <ChatTimeline chat={chat} />
+          </ErrorBoundary>
+        </Collapse>
+      )}
+    </li>
+  );
+}
+
 export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => void }) {
   const all = useSessions((s) => s.sessions);
   const activeId = useSessions((s) => s.activeByRepo[repo.id]);
   const setActive = useSessions((s) => s.setActive);
   const sessions = useMemo(() => all.filter((s) => s.repoId === repo.id), [all, repo.id]);
+  const [expanded, setExpanded] = useState<Record<number, boolean>>({});
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between border-b px-3">
         <span className="font-medium">Sessions</span>
         <button
@@ -44,44 +131,17 @@ export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => vo
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {sessions.map((s) => (
-          <li key={s.id}>
-            <div
-              role="button"
-              tabIndex={0}
-              onClick={() => {
-                setActive(repo.id, s.id);
-                onSelect();
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  setActive(repo.id, s.id);
-                  onSelect();
-                }
-              }}
-              className={cn(
-                "group flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
-                s.id === activeId ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
-              )}
-            >
-              <Dot session={s} />
-              <span className="min-w-0 flex-1 truncate">{sessionName(s)}</span>
-              {s.status === "exited" && (
-                <span className="text-[11px] text-dim">{s.exitCode ? `exit ${s.exitCode}` : "exited"}</span>
-              )}
-              <button
-                type="button"
-                aria-label={`Close ${sessionName(s)}`}
-                title="Close session"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  closeSession(s.id);
-                }}
-                className="grid size-5 shrink-0 place-items-center rounded text-dim opacity-0 hover:bg-background hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
-              >
-                <XIcon className="size-3.5" />
-              </button>
-            </div>
-          </li>
+          <SessionRow
+            key={s.id}
+            session={s}
+            active={s.id === activeId}
+            expanded={!!expanded[s.id]}
+            onToggle={(open) => setExpanded((e) => ({ ...e, [s.id]: open ?? !e[s.id] }))}
+            onSelect={() => {
+              setActive(repo.id, s.id);
+              onSelect();
+            }}
+          />
         ))}
         {sessions.length === 0 && (
           <li className="px-2 py-6 text-center text-[12.5px] text-dim">No sessions in {repo.name}</li>
