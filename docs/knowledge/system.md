@@ -114,6 +114,11 @@ ngytree/
 - Styling uses Tailwind CSS v4 (`@tailwindcss/vite`, no `tailwind.config`). Theme tokens live in `apps/src/index.css`.
 - UI components come from shadcn/ui, using the **Base UI** variant (not Radix) as the primitive layer. Components are copied into the repo and owned by the project. They live in `apps/src/shared/ui` and are added with `pnpm dlx shadcn@latest add <name>` (config in `apps/components.json`). Import with the `@/` alias (maps to `apps/src`).
 - The frontend holds no privileged logic. Anything touching the filesystem, git, or processes goes through a Tauri command.
+- The webview runs under a Content Security Policy (`app.security.csp` in `apps/src-tauri/tauri.conf.json`): scripts, workers, fonts and styles only from the app itself, no network besides Tauri IPC, no frames or plugins. Chat transcripts and files are untrusted text, and the policy keeps a slip in rendering them from running a script that could call Tauri commands.
+  - `style-src` allows `'unsafe-inline'` because Monaco and xterm add `<style>` elements and `style` attributes at run time. When it serves `index.html`, Tauri adds a nonce to `style-src` for each `<style>` element in that file, and browsers ignore `'unsafe-inline'` next to a nonce. Today's `index.html` has none, but a build step that inlines one would break the editor and terminal styles, so `dangerousDisableAssetCspModification` turns that off for `style-src`. `script-src` keeps Tauri's hashes.
+  - `worker-src` allows `blob:` because Monaco wraps each worker in a `blob:` module worker that imports the real one from `/assets`.
+  - The policy is only enforced in a built app: on desktop, `tauri dev` loads the page straight from the Vite dev server, which sends no policy (Tauri's `devCsp` only applies to mobile dev, so it is not set). Check a change to the policy, or anything newly loaded (an image host, a CDN, a worker), in a `tauri build` app. A violation shows in the webview console as a `Content-Security-Policy` error.
+  - Monaco's base editor worker already fails to start and runs on the main thread instead (no `MonacoEnvironment.getWorker` is set, and the module Vite inlines for it cannot resolve its imports). Under the policy this also logs a violation for a `data:` import; that one is expected until the worker is set up.
 
 ## Backend
 
