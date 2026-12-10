@@ -1,4 +1,5 @@
-//! Read-only git queries, done by running the `git` CLI.
+//! Git queries and the few writes the Changes view makes (stage, unstage,
+//! commit), done by running the `git` CLI.
 
 use crate::encoding::{self, FileContent};
 use crate::fs as ngyfs;
@@ -25,6 +26,13 @@ pub struct GitEntry {
     pub kind: ChangeKind,
     /// The change is (at least partly) staged.
     pub staged: bool,
+    /// The staged change, from the index column; `None` when nothing is staged.
+    pub index: Option<ChangeKind>,
+    /// The change not staged yet, from the working-tree column: also untracked
+    /// and conflicted files. `None` when everything is staged.
+    pub worktree: Option<ChangeKind>,
+    /// The path before a staged rename or copy, relative like `path`.
+    pub original: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq, Eq)]
@@ -133,6 +141,45 @@ fn kind_from_xy(x: char, y: char) -> ChangeKind {
     }
 }
 
+/// The index and working-tree sides of one status entry.
+struct Columns<'a> {
+    index: Option<ChangeKind>,
+    worktree: Option<ChangeKind>,
+    original: Option<&'a str>,
+}
+
+impl Columns<'_> {
+    fn unstaged(kind: ChangeKind) -> Self {
+        Columns {
+            index: None,
+            worktree: Some(kind),
+            original: None,
+        }
+    }
+}
+
+fn kind_of_column(c: char) -> Option<ChangeKind> {
+    match c {
+        '.' => None,
+        'A' | 'C' => Some(ChangeKind::Added),
+        'D' => Some(ChangeKind::Deleted),
+        'R' => Some(ChangeKind::Renamed),
+        _ => Some(ChangeKind::Modified),
+    }
+}
+
+/// The two sides of an ordinary entry. A conflict (`AA`, `DD`) is unstaged only.
+fn columns(x: char, y: char, original: Option<&str>) -> Columns<'_> {
+    if kind_from_xy(x, y) == ChangeKind::Conflicted {
+        return Columns::unstaged(ChangeKind::Conflicted);
+    }
+    Columns {
+        index: kind_of_column(x),
+        worktree: kind_of_column(y),
+        original: original.filter(|_| x == 'R' || x == 'C'),
+    }
+}
+
 /// Parses `git status --porcelain=v2 --branch -z`. `prefix` is the opened
 /// folder's path inside the repo (`""` or `"sub/dir/"`); entries outside it are dropped.
 pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
@@ -140,12 +187,18 @@ pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
         is_repo: true,
         ..GitStatus::default()
     };
-    let push = |st: &mut GitStatus, path: &str, kind: ChangeKind, staged: bool| {
+    let push = |st: &mut GitStatus, path: &str, kind: ChangeKind, columns: Columns| {
         if let Some(rel) = path.strip_prefix(prefix) {
             st.entries.push(GitEntry {
                 path: rel.to_string(),
                 kind,
-                staged,
+                staged: columns.index.is_some(),
+                index: columns.index,
+                worktree: columns.worktree,
+                original: columns
+                    .original
+                    .and_then(|o| o.strip_prefix(prefix))
+                    .map(str::to_string),
             });
         }
     };
@@ -182,26 +235,36 @@ pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
                 let f: Vec<&str> = tok.splitn(9, ' ').collect();
                 if f.len() == 9 {
                     let (x, y) = xy(&f);
-                    push(&mut st, f[8], kind_from_xy(x, y), x != '.');
+                    push(&mut st, f[8], kind_from_xy(x, y), columns(x, y, None));
                 }
             }
             '2' => {
                 let f: Vec<&str> = tok.splitn(10, ' ').collect();
-                let _original = tokens.next();
+                let original = tokens.next();
                 if f.len() == 10 {
                     let (x, y) = xy(&f);
-                    push(&mut st, f[9], kind_from_xy(x, y), x != '.');
+                    push(&mut st, f[9], kind_from_xy(x, y), columns(x, y, original));
                 }
             }
             'u' => {
                 let f: Vec<&str> = tok.splitn(11, ' ').collect();
                 if f.len() == 11 {
-                    push(&mut st, f[10], ChangeKind::Conflicted, false);
+                    push(
+                        &mut st,
+                        f[10],
+                        ChangeKind::Conflicted,
+                        Columns::unstaged(ChangeKind::Conflicted),
+                    );
                 }
             }
             '?' => {
                 if let Some(path) = tok.get(2..) {
-                    push(&mut st, path, ChangeKind::Untracked, false);
+                    push(
+                        &mut st,
+                        path,
+                        ChangeKind::Untracked,
+                        Columns::unstaged(ChangeKind::Untracked),
+                    );
                 }
             }
             _ => {}
@@ -209,6 +272,119 @@ pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
     }
     st.entries.sort_by(|a, b| a.path.cmp(&b.path));
     st
+}
+
+/// Checks paths from the UI: relative to the opened folder, inside it, and
+/// at least one. They are passed to git as literal pathspecs after `--`.
+fn checked_paths(paths: &[String]) -> Result<Vec<&str>> {
+    if paths.is_empty() {
+        return Err(NgyError::InvalidInput("No files given".into()));
+    }
+    paths
+        .iter()
+        .map(|p| {
+            let ok = !p.is_empty()
+                && Path::new(p)
+                    .components()
+                    .all(|c| matches!(c, std::path::Component::Normal(_)));
+            if ok {
+                Ok(p.as_str())
+            } else {
+                Err(NgyError::OutsideRoot(format!(
+                    "{p} is not a path inside the repo"
+                )))
+            }
+        })
+        .collect()
+}
+
+/// Runs a git command that changes the repo; its error text becomes the error.
+fn git_write(root: &Path, args: &[&str], paths: &[&str], input: Option<&str>) -> Result<String> {
+    if !root.is_dir() {
+        return Err(NgyError::NotFound(format!(
+            "{} is not a folder",
+            root.display()
+        )));
+    }
+    let mut cmd = Command::new("git");
+    cmd.arg("--literal-pathspecs")
+        .args(["-c", "core.quotepath=false"])
+        .args(args)
+        .args(if paths.is_empty() {
+            &[][..]
+        } else {
+            &["--"][..]
+        })
+        .args(paths)
+        .current_dir(root)
+        .env("LC_ALL", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        // Nothing may wait for an editor the user cannot see.
+        .env("GIT_EDITOR", "true")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn().map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => NgyError::Git("git is not installed or not on PATH".into()),
+        _ => NgyError::Git(e.to_string()),
+    })?;
+    if let (Some(text), Some(mut stdin)) = (input, child.stdin.take()) {
+        use std::io::Write;
+        stdin
+            .write_all(text.as_bytes())
+            .map_err(|e| NgyError::Git(e.to_string()))?;
+    }
+    let out = child
+        .wait_with_output()
+        .map_err(|e| NgyError::Git(e.to_string()))?;
+    if out.status.success() {
+        Ok(String::from_utf8_lossy(&out.stdout).trim().to_string())
+    } else {
+        let err = stderr_of(&out);
+        let text = if err.is_empty() {
+            String::from_utf8_lossy(&out.stdout).trim().to_string()
+        } else {
+            err
+        };
+        Err(NgyError::Git(text))
+    }
+}
+
+fn has_head(root: &Path) -> Result<bool> {
+    Ok(git(root, &["rev-parse", "--verify", "-q", "HEAD"])?
+        .status
+        .success())
+}
+
+/// Stages `paths` (relative to `root`) as they are now: changes, new files
+/// and deletions alike.
+pub fn stage(root: &Path, paths: &[String]) -> Result<()> {
+    git_write(root, &["add", "-A"], &checked_paths(paths)?, None).map(drop)
+}
+
+/// Takes `paths` out of the index again, keeping the files as they are. Before
+/// the first commit there is no `HEAD` to go back to, so they leave the index.
+pub fn unstage(root: &Path, paths: &[String]) -> Result<()> {
+    let paths = checked_paths(paths)?;
+    if has_head(root)? {
+        git_write(root, &["restore", "--staged"], &paths, None).map(drop)
+    } else {
+        git_write(root, &["rm", "--cached", "-r", "-q"], &paths, None).map(drop)
+    }
+}
+
+/// Commits what is staged with `message`, passed to git as is. Returns the
+/// new commit's short hash. Hooks run; their output is the error when they fail.
+pub fn commit(root: &Path, message: &str) -> Result<String> {
+    if message.trim().is_empty() {
+        return Err(NgyError::InvalidInput("The commit message is empty".into()));
+    }
+    git_write(root, &["commit", "-q", "-F", "-"], &[], Some(message))?;
+    git_write(root, &["rev-parse", "--short", "HEAD"], &[], None)
 }
 
 /// The content of `path` at `HEAD`, decoded with `encoding`. `None` when the
@@ -290,6 +466,110 @@ u UU N... 100644 100644 100644 100644 a b c conflict.txt\0\
                 ("src/a b.rs", ChangeKind::Modified, false),
             ]
         );
+    }
+
+    #[test]
+    fn splits_staged_and_unstaged_sides() {
+        let raw = "1 MM N... 100644 100644 100644 a b both.txt\0\
+1 .D N... 100644 100644 000000 a b gone.txt\0\
+2 R. N... 100644 100644 100644 a b R100 sub/new.txt\0sub/old.txt\0\
+1 AA N... 100644 100644 100644 a b clash.txt\0? fresh.txt\0";
+        let st = parse_status(raw, "");
+        let got: Vec<_> = st
+            .entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.index, e.worktree, e.original.as_deref()))
+            .collect();
+        use ChangeKind::*;
+        assert_eq!(
+            got,
+            [
+                ("both.txt", Some(Modified), Some(Modified), None),
+                ("clash.txt", None, Some(Conflicted), None),
+                ("fresh.txt", None, Some(Untracked), None),
+                ("gone.txt", None, Some(Deleted), None),
+                ("sub/new.txt", Some(Renamed), None, Some("sub/old.txt")),
+            ]
+        );
+        // Inside a subfolder, the original path is relative to it too.
+        let st = parse_status(raw, "sub/");
+        assert_eq!(st.entries[0].original.as_deref(), Some("old.txt"));
+    }
+
+    #[test]
+    fn stages_unstages_and_commits() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        run(r, &["init", "-q", "-b", "main"]);
+        run(r, &["config", "user.name", "t"]);
+        run(r, &["config", "user.email", "t@t"]);
+        run(r, &["config", "commit.gpgsign", "false"]);
+        // Before the first commit, unstaging takes files out of the index.
+        fs::write(r.join("a.txt"), "one\n").unwrap();
+        fs::write(r.join("[x].txt"), "literal\n").unwrap();
+        stage(r, &["a.txt".into(), "[x].txt".into()]).unwrap();
+        unstage(r, &["[x].txt".into()]).unwrap();
+        let st = status(r).unwrap();
+        let sides: Vec<_> = st
+            .entries
+            .iter()
+            .map(|e| (e.path.as_str(), e.index, e.worktree))
+            .collect();
+        assert_eq!(
+            sides,
+            [
+                ("[x].txt", None, Some(ChangeKind::Untracked)),
+                ("a.txt", Some(ChangeKind::Added), None),
+            ]
+        );
+
+        let message = "Fix \"quotes\" and $HOME\n\nSecond paragraph; `ticks`\n";
+        let hash = commit(r, message).unwrap();
+        assert!(!hash.is_empty());
+        let out = Command::new("git")
+            .args(["log", "-1", "--format=%B"])
+            .current_dir(r)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&out.stdout).trim_end(),
+            message.trim_end()
+        );
+
+        // After it, unstaging goes back to HEAD and keeps the file's new content.
+        fs::write(r.join("a.txt"), "two\n").unwrap();
+        fs::remove_file(r.join("[x].txt")).ok();
+        stage(r, &["a.txt".into()]).unwrap();
+        unstage(r, &["a.txt".into()]).unwrap();
+        let st = status(r).unwrap();
+        assert_eq!(st.entries[0].index, None);
+        assert_eq!(st.entries[0].worktree, Some(ChangeKind::Modified));
+        assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "two\n");
+
+        // A deletion stages too.
+        fs::remove_file(r.join("a.txt")).unwrap();
+        stage(r, &["a.txt".into()]).unwrap();
+        assert_eq!(
+            status(r).unwrap().entries[0].index,
+            Some(ChangeKind::Deleted)
+        );
+    }
+
+    #[test]
+    fn refuses_empty_commits_and_paths_outside() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        run(r, &["init", "-q", "-b", "main"]);
+        assert!(matches!(commit(r, "  \n"), Err(NgyError::InvalidInput(_))));
+        // Nothing staged: git's own message comes back.
+        assert!(matches!(commit(r, "msg"), Err(NgyError::Git(_))));
+        for bad in ["../x", "/etc/passwd", "a/../../b", ""] {
+            assert!(
+                matches!(stage(r, &[bad.into()]), Err(NgyError::OutsideRoot(_))),
+                "{bad:?}"
+            );
+        }
+        assert!(matches!(stage(r, &[]), Err(NgyError::InvalidInput(_))));
     }
 
     #[test]
