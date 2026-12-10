@@ -67,7 +67,7 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
               role="tab"
               aria-selected={view === v}
               title={VIEWS[v].label}
-              aria-label={VIEWS[v].label}
+              aria-label={v === "changes" && count > 0 ? `${VIEWS[v].label} (${count})` : VIEWS[v].label}
               onClick={() => setView(v)}
               className={cn(
                 "flex h-6 items-center gap-1.5 rounded-md px-2 font-medium",
