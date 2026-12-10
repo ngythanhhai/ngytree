@@ -126,6 +126,19 @@ pub async fn create_entry(
         .await
 }
 
+/// Renames a file or folder within its folder; returns the new path.
+#[tauri::command]
+pub async fn rename_entry(root: String, path: String, new_name: String) -> Result<String> {
+    blocking(move || ngyfs::rename_entry(&PathBuf::from(root), &PathBuf::from(path), &new_name))
+        .await
+}
+
+/// Moves a file or folder to the Trash.
+#[tauri::command]
+pub async fn delete_entry(root: String, path: String) -> Result<()> {
+    blocking(move || ngyfs::delete_entry(&PathBuf::from(root), &PathBuf::from(path))).await
+}
+
 #[tauri::command]
 pub async fn git_status(root: String) -> Result<GitStatus> {
     blocking(move || git::status(&PathBuf::from(root))).await

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createEntry, listDir, type DirEntry, type EntryKind } from "@/entities/file";
+import { createEntry, isAtOrUnder, listDir, movedPath, type DirEntry, type EntryKind } from "@/entities/file";
 import { errorMessage } from "@/shared/api";
 import { dirname, toast } from "@/shared/lib";
 
@@ -19,6 +19,8 @@ export function useTree(root: string, active: boolean) {
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(() => new Set([root]));
   const [rootError, setRootError] = useState<string | null>(null);
   const [creating, setCreating] = useState<Creating | null>(null);
+  /** The entry whose name is being edited in place. */
+  const [renaming, setRenaming] = useState<string | null>(null);
   const expandedRef = useRef(expanded);
   expandedRef.current = expanded;
 
@@ -122,6 +124,29 @@ export function useTree(root: string, active: boolean) {
     [creating, root, open],
   );
 
+  /** Follows a rename: open folders keep their place under the new name. */
+  const renamed = useCallback(
+    (from: string, to: string) => {
+      const next = new Set([...expandedRef.current].map((p) => movedPath(p, from, to)));
+      expandedRef.current = next;
+      setExpanded(next);
+      setChildren((c) => Object.fromEntries(Object.entries(c).filter(([dir]) => !isAtOrUnder(dir, from))));
+      void load(dirname(from));
+      next.forEach((dir) => isAtOrUnder(dir, to) && void load(dir));
+    },
+    [load],
+  );
+
+  /** Follows a delete: the entry and what was open inside it go away. */
+  const removed = useCallback(
+    (path: string) => {
+      setExpanded((prev) => new Set([...prev].filter((p) => !isAtOrUnder(p, path))));
+      setChildren((c) => Object.fromEntries(Object.entries(c).filter(([dir]) => !isAtOrUnder(dir, path))));
+      void load(dirname(path));
+    },
+    [load],
+  );
+
   const rows = useMemo(() => {
     const out: Row[] = [];
     const walk = (dir: string, depth: number) => {
@@ -141,6 +166,14 @@ export function useTree(root: string, active: boolean) {
     rootError,
     creating,
     cancelCreate: () => setCreating(null),
+    renaming,
+    startRename: (path: string) => {
+      setCreating(null);
+      setRenaming(path);
+    },
+    cancelRename: () => setRenaming(null),
+    renamed,
+    removed,
     toggle,
     refresh,
     collapseAll,

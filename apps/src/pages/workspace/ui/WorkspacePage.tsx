@@ -16,6 +16,7 @@ import { cn, usePanelWidth } from "@/shared/lib";
 import { ErrorBoundary, ResizeHandle } from "@/shared/ui";
 import { requestCloseFile } from "../model/close-file";
 import { closeRepo } from "../model/close-repo";
+import { entryChanges } from "../model/entry-changes";
 import { useLayout } from "../model/layout";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
@@ -165,7 +166,7 @@ export function WorkspacePage() {
           <Activity mode={showLeft ? "visible" : "hidden"}>
             <aside className="relative flex shrink-0 flex-col border-r bg-panel" style={{ width: left.width }}>
               {repos.map((r) => (
-                <FileExplorer key={r.id} repo={r} active={r.id === repo.id} />
+                <FileExplorer key={r.id} repo={r} active={r.id === repo.id} entryChanges={entryChanges} />
               ))}
               <ResizeHandle onPointerDown={left.onPointerDown} className="-right-[3px]" />
             </aside>

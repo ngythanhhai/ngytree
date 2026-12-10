@@ -5,7 +5,7 @@ import { refreshGit, useGitStatus, type GitEntry, type Repo } from "@/entities/r
 import { cn, dirname } from "@/shared/lib";
 import { useTree } from "../model/useTree";
 import { ChangesList } from "./ChangesList";
-import { FileTree } from "./FileTree";
+import { FileTree, type EntryChanges } from "./FileTree";
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -22,7 +22,7 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 }
 
 /** The left sidebar for one repo: its folder tree, and the list of changed files. */
-export function FileExplorer({ repo, active }: { repo: Repo; active: boolean }) {
+export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; active: boolean; entryChanges: EntryChanges }) {
   const [view, setView] = useState<"files" | "changes">("files");
   const tree = useTree(repo.path, active);
   const status = useGitStatus(repo.path);
@@ -97,7 +97,7 @@ export function FileExplorer({ repo, active }: { repo: Repo; active: boolean }) 
         </IconButton>
       </div>
       {view === "files" ? (
-        <FileTree repo={repo} tree={tree} changes={changes} changedDirs={changedDirs} active={active} />
+        <FileTree repo={repo} tree={tree} changes={changes} changedDirs={changedDirs} active={active} entryChanges={entryChanges} />
       ) : (
         <ChangesList repo={repo} status={status} />
       )}

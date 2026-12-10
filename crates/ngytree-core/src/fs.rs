@@ -167,6 +167,11 @@ pub fn write_file(
     Ok(stamp_of(&meta))
 }
 
+/// `.git` in any case: macOS disks usually ignore case.
+fn is_git_dir(name: impl AsRef<std::ffi::OsStr>) -> bool {
+    name.as_ref().eq_ignore_ascii_case(".git")
+}
+
 fn validate_segments(name: &str) -> Result<Vec<&str>> {
     let trimmed = name.trim();
     if trimmed.is_empty() {
@@ -177,7 +182,7 @@ fn validate_segments(name: &str) -> Result<Vec<&str>> {
     }
     let segments: Vec<&str> = trimmed.split('/').collect();
     for seg in &segments {
-        if seg.is_empty() || *seg == "." || *seg == ".." || *seg == ".git" {
+        if seg.is_empty() || *seg == "." || *seg == ".." || is_git_dir(seg) {
             return Err(NgyError::InvalidInput(format!("Invalid name: {trimmed}")));
         }
     }
@@ -239,6 +244,136 @@ pub fn create_entry(root: &Path, parent: &Path, name: &str, kind: EntryKind) -> 
         }
     }
     Ok(display.to_string_lossy().into_owned())
+}
+
+/// An existing entry inside `root` that may be renamed or deleted: not the
+/// root itself, and inside the repo through its parent folder. A symlink is the
+/// link itself, never what it points at. Returns the entry's real path.
+fn movable_entry(root: &Path, path: &Path) -> Result<PathBuf> {
+    let name = path
+        .file_name()
+        .ok_or_else(|| NgyError::InvalidInput(format!("{} has no name", path.display())))?;
+    let parent = path
+        .parent()
+        .ok_or_else(|| NgyError::InvalidInput(format!("{} has no folder", path.display())))?;
+    let parent = resolve_existing(root, parent)?;
+    let real = parent.join(name);
+    fs::symlink_metadata(&real).map_err(|e| NgyError::from_io(path, &e))?;
+    let root = canonical_root(root)?;
+    if real == root {
+        return Err(NgyError::InvalidInput(
+            "The repo folder itself cannot be changed here".into(),
+        ));
+    }
+    let inside_git = real
+        .strip_prefix(&root)
+        .is_ok_and(|rel| rel.components().any(|c| is_git_dir(c.as_os_str())));
+    if inside_git {
+        return Err(NgyError::InvalidInput(
+            "The .git folder cannot be changed here".into(),
+        ));
+    }
+    Ok(real)
+}
+
+/// Renames a file or folder within its folder. `new_name` is a single name, no
+/// `/`. Never overwrites; changing only the case of the name is allowed.
+/// Returns the new path.
+pub fn rename_entry(root: &Path, path: &Path, new_name: &str) -> Result<String> {
+    let segments = validate_segments(new_name)?;
+    let [new_name] = segments.as_slice() else {
+        return Err(NgyError::InvalidInput(format!(
+            "A new name cannot contain /: {}",
+            new_name.trim()
+        )));
+    };
+    let from = movable_entry(root, path)?;
+    let to = from.with_file_name(new_name);
+    let display = path.with_file_name(new_name);
+    if to == from {
+        return Ok(display.to_string_lossy().into_owned());
+    }
+    let exists = || NgyError::AlreadyExists(format!("{} already exists", display.display()));
+    // On a case-insensitive disk `a.txt` -> `A.txt` finds the file itself, which is
+    // fine. A hard link to it under another name is not: renaming would do nothing.
+    let case_only = from
+        .file_name()
+        .is_some_and(|old| old.to_string_lossy().to_lowercase() == new_name.to_lowercase());
+    if let Ok(existing) = fs::symlink_metadata(&to) {
+        let same = fs::symlink_metadata(&from).is_ok_and(|m| same_file(&m, &existing));
+        if !(same && case_only) {
+            return Err(exists());
+        }
+        fs::rename(&from, &to).map_err(|e| NgyError::from_io(path, &e))?;
+    } else {
+        rename_no_replace(&from, &to).map_err(|e| match e.kind() {
+            std::io::ErrorKind::AlreadyExists => exists(),
+            _ => NgyError::from_io(path, &e),
+        })?;
+    }
+    Ok(display.to_string_lossy().into_owned())
+}
+
+/// `rename` that fails instead of replacing an entry created at `to` after the
+/// check above, as by an agent writing files at the same moment.
+#[cfg(target_os = "macos")]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+    let c = |p: &Path| CString::new(p.as_os_str().as_bytes()).map_err(std::io::Error::other);
+    let (from, to) = (c(from)?, c(to)?);
+    // SAFETY: both are valid NUL-terminated paths that outlive the call.
+    if unsafe { libc::renamex_np(from.as_ptr(), to.as_ptr(), libc::RENAME_EXCL) } == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+fn rename_no_replace(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::rename(from, to)
+}
+
+#[cfg(unix)]
+fn same_file(a: &fs::Metadata, b: &fs::Metadata) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    a.dev() == b.dev() && a.ino() == b.ino()
+}
+
+#[cfg(not(unix))]
+fn same_file(_: &fs::Metadata, _: &fs::Metadata) -> bool {
+    false
+}
+
+/// Moves a file or folder (with everything in it) to the system Trash, where
+/// it can be restored. Never deletes for good: where there is no Trash to use,
+/// it fails with `Unsupported`.
+pub fn delete_entry(root: &Path, path: &Path) -> Result<()> {
+    let real = movable_entry(root, path)?;
+    trash(&real).map_err(|e| match e {
+        NgyError::Io(msg) => NgyError::Io(format!(
+            "Could not move {} to the Trash: {msg}",
+            path.display()
+        )),
+        other => other,
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn trash(path: &Path) -> Result<()> {
+    use objc2_foundation::{NSFileManager, NSString, NSURL};
+    let url = NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    NSFileManager::defaultManager()
+        .trashItemAtURL_resultingItemURL_error(&url, None)
+        .map_err(|e| NgyError::Io(e.localizedDescription().to_string()))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn trash(_path: &Path) -> Result<()> {
+    Err(NgyError::Unsupported(
+        "Moving to the Trash is only supported on macOS for now".into(),
+    ))
 }
 
 /// Like `resolve_existing`, but the path may not exist (for example a file, or a
@@ -383,6 +518,126 @@ mod tests {
         ));
         create_entry(r, &r.join("a"), "docs", EntryKind::Dir).unwrap();
         assert!(r.join("a/docs").is_dir());
+    }
+
+    #[test]
+    fn renames_within_the_folder_without_overwriting() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("src/old")).unwrap();
+        fs::write(r.join("src/a.ts"), "a").unwrap();
+        fs::write(r.join("src/b.ts"), "b").unwrap();
+        fs::write(r.join("src/old/x.ts"), "x").unwrap();
+
+        let p = rename_entry(r, &r.join("src/a.ts"), "c.ts").unwrap();
+        assert_eq!(Path::new(&p), r.join("src/c.ts"));
+        assert_eq!(fs::read_to_string(r.join("src/c.ts")).unwrap(), "a");
+        assert!(!r.join("src/a.ts").exists());
+        // A folder moves with what is in it.
+        rename_entry(r, &r.join("src/old"), "new").unwrap();
+        assert!(r.join("src/new/x.ts").is_file());
+
+        assert!(matches!(
+            rename_entry(r, &r.join("src/c.ts"), "b.ts"),
+            Err(NgyError::AlreadyExists(_))
+        ));
+        assert_eq!(fs::read_to_string(r.join("src/b.ts")).unwrap(), "b");
+        for bad in ["", "x/y", "..", ".git", ".GIT", "a\\b"] {
+            assert!(
+                matches!(
+                    rename_entry(r, &r.join("src/c.ts"), bad),
+                    Err(NgyError::InvalidInput(_))
+                ),
+                "{bad:?}"
+            );
+        }
+        // Only the case changes: allowed, on case-insensitive disks too.
+        let p = rename_entry(r, &r.join("src/c.ts"), "C.ts").unwrap();
+        assert_eq!(Path::new(&p), r.join("src/C.ts"));
+        assert!(
+            fs::read_dir(r.join("src"))
+                .unwrap()
+                .any(|e| e.unwrap().file_name() == "C.ts")
+        );
+        // A hard link to the same file under another name still counts as taken.
+        fs::hard_link(r.join("src/C.ts"), r.join("src/link.ts")).unwrap();
+        assert!(matches!(
+            rename_entry(r, &r.join("src/C.ts"), "link.ts"),
+            Err(NgyError::AlreadyExists(_))
+        ));
+        assert!(r.join("src/C.ts").exists());
+        assert!(matches!(
+            rename_entry(r, &r.join("src/missing.ts"), "m.ts"),
+            Err(NgyError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn will_not_rename_or_delete_the_root_git_or_outside() {
+        let d = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir(r.join(".git")).unwrap();
+        fs::write(outside.path().join("o.txt"), "o").unwrap();
+        assert!(rename_entry(r, r, "other").is_err());
+        assert!(delete_entry(r, r).is_err());
+        assert!(matches!(
+            rename_entry(r, &r.join(".git"), "git"),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            delete_entry(r, &r.join(".git")),
+            Err(NgyError::InvalidInput(_))
+        ));
+        fs::write(r.join(".git/HEAD"), "ref").unwrap();
+        for inside in [".GIT", ".git/HEAD"] {
+            assert!(
+                matches!(
+                    delete_entry(r, &r.join(inside)),
+                    Err(NgyError::InvalidInput(_))
+                ),
+                "{inside}"
+            );
+        }
+        assert!(r.join(".git/HEAD").exists());
+        assert!(matches!(
+            delete_entry(r, &outside.path().join("o.txt")),
+            Err(NgyError::OutsideRoot(_))
+        ));
+        assert!(matches!(
+            rename_entry(r, &r.join("../x"), "y"),
+            Err(NgyError::OutsideRoot(_) | NgyError::NotFound(_))
+        ));
+        assert!(outside.path().join("o.txt").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn renames_a_symlink_not_its_target() {
+        let d = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let r = d.path();
+        fs::write(outside.path().join("t.txt"), "t").unwrap();
+        std::os::unix::fs::symlink(outside.path().join("t.txt"), r.join("link")).unwrap();
+        rename_entry(r, &r.join("link"), "link2").unwrap();
+        assert!(fs::symlink_metadata(r.join("link2")).unwrap().is_symlink());
+        assert!(outside.path().join("t.txt").exists());
+    }
+
+    #[test]
+    fn delete_moves_to_the_trash_or_leaves_the_file() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::write(r.join("gone.txt"), "x").unwrap();
+        match delete_entry(r, &r.join("gone.txt")) {
+            Ok(()) => assert!(!r.join("gone.txt").exists()),
+            // No Trash here (another system, or a sandbox without access to it):
+            // the file must still be there, never deleted for good.
+            Err(e) => {
+                eprintln!("trash unavailable: {e:?}");
+                assert!(r.join("gone.txt").exists());
+            }
+        }
     }
 
     #[test]

@@ -1,9 +1,19 @@
 import { memo, useState } from "react";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
-import { useSelection, type EntryKind } from "@/entities/file";
-import { badgeFor, type GitEntry, type Repo } from "@/entities/repo";
-import { revealInFileManager } from "@/shared/api";
-import { cn, dirname, relativeTo, toast } from "@/shared/lib";
+import { deleteEntry, renameEntry, unsavedFilesUnder, useSelection, type EntryKind } from "@/entities/file";
+import { badgeFor, refreshGit, useRepos, type GitEntry, type Repo } from "@/entities/repo";
+import { errorMessage, revealInFileManager } from "@/shared/api";
+import { basename, cn, dirname, relativeTo, toast } from "@/shared/lib";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/shared/ui/alert-dialog";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -73,22 +83,76 @@ const TreeRow = memo(function TreeRow({ name, path, isDir, depth, open, selected
   );
 });
 
+/** What the rest of the app does when an entry is renamed or deleted on disk: move or close its open files. */
+export interface EntryChanges {
+  onRenamed: (from: string, to: string) => Promise<void>;
+  onDeleted: (path: string) => void;
+}
+
+/** Why `path` may not be renamed or deleted from the tree: it is, or holds, another open repo. */
+function holdsOpenRepo(path: string): string | null {
+  const repo = useRepos.getState().repos.find((r) => r.path === path || r.path.startsWith(`${path}/`));
+  return repo ? `${repo.name} is open in NgyTree; close it first` : null;
+}
+
 export function FileTree({
   repo,
   tree,
   changes,
   changedDirs,
   active,
+  entryChanges,
 }: {
   repo: Repo;
   tree: Tree;
   changes: ReadonlyMap<string, GitEntry>;
   changedDirs: ReadonlySet<string>;
   active: boolean;
+  entryChanges: EntryChanges;
 }) {
   const selectedPath = useSelection((s) => s.byRoot[repo.path]?.path);
   const openFile = useSelection((s) => s.open);
   const [menuTarget, setMenuTarget] = useState<{ path: string; isDir: boolean } | null>(null);
+  /** The entry the delete dialog asks about, with its open files that have unsaved edits. */
+  const [deleting, setDeleting] = useState<{ path: string; isDir: boolean; unsaved: string[] } | null>(null);
+
+  /** Renames the entry being edited. Throws the backend error so the input can show it. */
+  const submitRename = async (name: string) => {
+    const from = tree.renaming;
+    if (!from) return;
+    const blocked = holdsOpenRepo(from);
+    if (blocked) throw new Error(blocked);
+    const target = `${dirname(from)}/${name.trim()}`;
+    // The file there is gone on disk but still open with edits: the rename would drop them.
+    if (target !== from && unsavedFilesUnder(target).length > 0) {
+      throw new Error(`${basename(target)} is open with unsaved changes; save or close it first`);
+    }
+    const to = await renameEntry(repo.path, from, name);
+    tree.cancelRename();
+    tree.renamed(from, to);
+    await entryChanges.onRenamed(from, to);
+    refreshGit(repo.path);
+  };
+
+  const confirmDelete = async () => {
+    if (!deleting) return;
+    const { path } = deleting;
+    setDeleting(null);
+    const blocked = holdsOpenRepo(path);
+    if (blocked) {
+      toast.error(blocked);
+      return;
+    }
+    try {
+      await deleteEntry(repo.path, path);
+    } catch (e) {
+      toast.error(errorMessage(e));
+      return;
+    }
+    tree.removed(path);
+    entryChanges.onDeleted(path);
+    refreshGit(repo.path);
+  };
 
   const onActivate = (path: string, isDir: boolean) => {
     if (isDir) tree.toggle(path);
@@ -117,6 +181,20 @@ export function FileTree({
   if (tree.creating?.parent === repo.path) rows.push(createRow(0));
   for (const { entry, depth } of tree.rows) {
     const rel = relativeTo(repo.path, entry.path);
+    if (entry.path === tree.renaming) {
+      rows.push(
+        <CreateRow
+          key={`__rename:${entry.path}`}
+          depth={depth}
+          kind={entry.is_dir ? "dir" : "file"}
+          initial={entry.name}
+          onSubmit={submitRename}
+          onCancel={tree.cancelRename}
+        />,
+      );
+      if (entry.is_dir && tree.creating?.parent === entry.path) rows.push(createRow(depth + 1));
+      continue;
+    }
     rows.push(
       <TreeRow
         key={entry.path}
@@ -173,9 +251,44 @@ export function FileTree({
         {menuTarget && (
           <ContextMenuItem onClick={() => void copy(relativeTo(repo.path, menuTarget.path))}>Copy Relative Path</ContextMenuItem>
         )}
+        {menuTarget && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => tree.startRename(menuTarget.path)}>Rename…</ContextMenuItem>
+            <ContextMenuItem
+              variant="destructive"
+              onClick={() => setDeleting({ ...menuTarget, unsaved: unsavedFilesUnder(menuTarget.path) })}
+            >
+              Move to Trash…
+            </ContextMenuItem>
+          </>
+        )}
         <ContextMenuSeparator />
         <ContextMenuItem onClick={tree.refresh}>Refresh</ContextMenuItem>
       </ContextMenuContent>
+      <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Move {deleting ? basename(deleting.path) : ""} to the Trash?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {deleting?.isDir ? "The folder and everything in it go to the Trash. " : "The file goes to the Trash. "}
+              You can put {deleting?.isDir ? "them" : "it"} back from there.
+              {deleting && deleting.unsaved.length > 0 && (
+                <>
+                  {" "}
+                  Unsaved edits are lost: {deleting.unsaved.map((p) => basename(p)).join(", ")}.
+                </>
+              )}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void confirmDelete()}>
+              Move to Trash
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </ContextMenu>
   );
 }

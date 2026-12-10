@@ -3,28 +3,43 @@ import { FileIcon, FolderIcon } from "lucide-react";
 import type { EntryKind } from "@/entities/file";
 import { errorMessage } from "@/shared/api";
 
-/** The inline "name your new file or folder" row. Enter creates, Escape or leaving cancels. */
+/**
+ * The inline name row: names a new file or folder, or with `initial` renames
+ * one. Enter confirms, Escape or leaving cancels.
+ */
 export function CreateRow({
   depth,
   kind,
+  initial,
   onSubmit,
   onCancel,
 }: {
   depth: number;
   kind: EntryKind;
+  /** The current name, when renaming. */
+  initial?: string;
   onSubmit: (name: string) => Promise<unknown>;
   onCancel: () => void;
 }) {
-  const [value, setValue] = useState("");
+  const [value, setValue] = useState(initial ?? "");
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
   const input = useRef<HTMLInputElement>(null);
 
-  useEffect(() => input.current?.focus(), []);
+  useEffect(() => {
+    const el = input.current;
+    if (!el) return;
+    el.focus();
+    // Renaming a file selects its name without the extension, like Finder.
+    if (initial) {
+      const dot = initial.lastIndexOf(".");
+      el.setSelectionRange(0, kind === "file" && dot > 0 ? dot : initial.length);
+    }
+  }, [initial, kind]);
 
   const submit = async () => {
     if (busy.current) return;
-    if (!value.trim()) return onCancel();
+    if (!value.trim() || value.trim() === initial) return onCancel();
     busy.current = true;
     try {
       await onSubmit(value);
@@ -49,7 +64,7 @@ export function CreateRow({
           value={value}
           spellCheck={false}
           autoComplete="off"
-          aria-label={kind === "dir" ? "New folder name" : "New file name"}
+          aria-label={initial ? `New name for ${initial}` : kind === "dir" ? "New folder name" : "New file name"}
           aria-invalid={error !== null}
           placeholder={kind === "dir" ? "folder name" : "file name"}
           onChange={(e) => {
