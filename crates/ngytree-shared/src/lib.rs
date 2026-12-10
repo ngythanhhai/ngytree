@@ -1,4 +1,4 @@
-//! Types and utilities shared across ngytree crates.
+//! Types and utilities shared across NgyTree crates.
 
 use serde::Serialize;
 use std::fmt;

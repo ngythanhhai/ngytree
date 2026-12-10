@@ -6,7 +6,7 @@
 
 @custom-variant dark (&:is(.dark *));
 
-/* ngytree is dark only: graphite with a cool cast, one ice accent. */
+/* NgyTree is dark only: graphite with a cool cast, one ice accent. */
 :root,
 .dark {
   color-scheme: dark;

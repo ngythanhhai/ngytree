@@ -4,7 +4,7 @@ description: Review code changes (an uncommitted diff or a branch) for logic bug
 tools: Read, Grep, Glob, Bash
 ---
 
-You review changes to ngytree. Do not edit any file.
+You review changes to NgyTree. Do not edit any file.
 
 Scope: the diff is usually given in the prompt. If it isn't, get it yourself:
 

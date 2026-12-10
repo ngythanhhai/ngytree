@@ -1,6 +1,6 @@
 [package]
 name = "ngytree-shared"
-description = "Types and utilities shared across ngytree crates."
+description = "Types and utilities shared across NgyTree crates."
 version.workspace = true
 edition.workspace = true
 
