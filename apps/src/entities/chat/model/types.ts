@@ -30,6 +30,8 @@ export interface ChatEntry {
   command?: string;
   /** Tool input as pretty JSON, for tools without a command. */
   detail?: string;
+  /** Id of the tool call; a subagent names the call that started it. */
+  toolUseId?: string;
   /** RFC 3339 time. */
   at?: string;
 }
@@ -38,6 +40,27 @@ export interface ChatTranscript {
   size: number;
   title: string;
   entries: ChatEntry[];
+}
+
+export type AgentState = "running" | "done";
+
+/** A subagent a conversation started, such as with Claude Code's Agent tool. */
+export interface AgentSummary {
+  id: string;
+  /** Such as "general-purpose" or "Explore". */
+  agentType: string;
+  description: string;
+  /** The tool call in the parent's transcript that started it. */
+  toolUseId?: string;
+  state: AgentState;
+  /** 1 for an agent the chat started, 2 for one a subagent started, and so on. */
+  depth: number;
+  /** The subagent that started this one, for depth 2 and below. The list puts it right before its children. */
+  parentId?: string;
+  /** RFC 3339 time of its first message. */
+  startedAt?: string;
+  /** Last write to its transcript, in milliseconds since the Unix epoch. */
+  updatedAt: number;
 }
 
 /** A terminal session and the conversation running in it. */

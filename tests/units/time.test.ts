@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTime, relativeTime } from "@/shared/lib/time";
+import { clockTime, duration, relativeTime } from "@/shared/lib/time";
 
 describe("time helpers", () => {
   it("gives short ages", () => {
@@ -14,5 +14,15 @@ describe("time helpers", () => {
     expect(clockTime(undefined)).toBe("");
     expect(clockTime("not a date")).toBe("");
     expect(clockTime("2026-12-10T01:00:00Z")).toMatch(/^\d{2}:\d{2}$/);
+  });
+});
+
+describe("duration", () => {
+  it("gives short lengths of time", () => {
+    expect(duration(20_000)).toBe("<1m");
+    expect(duration(4 * 60_000 + 59_000)).toBe("4m");
+    expect(duration(65 * 60_000)).toBe("1h 5m");
+    expect(duration(120 * 60_000)).toBe("2h");
+    expect(duration(-5)).toBe("<1m");
   });
 });

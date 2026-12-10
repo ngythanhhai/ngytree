@@ -1,8 +1,9 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { errorMessage, isNgyError, logOnce } from "@/shared/api";
-import { chatLinks, chatRead } from "../api/chat";
-import type { ChatEntry, ChatLink, ChatRef } from "./types";
+import { chatAgents, chatLinks, chatRead, chatReadAgent } from "../api/chat";
+import { anyRunning } from "./agent-state";
+import type { AgentSummary, ChatEntry, ChatLink, ChatRef } from "./types";
 
 export type TranscriptState =
   | { status: "loading" }
@@ -14,12 +15,17 @@ export type TranscriptState =
 interface ChatState {
   /** The conversation running in each terminal session, by session id. */
   links: Record<number, ChatRef | undefined>;
+  /** Transcripts by `transcriptKey`: a chat's own, or one of its subagents'. */
   transcripts: Record<string, TranscriptState | undefined>;
+  /** The subagents of each chat, by `chatKey`. */
+  agents: Record<string, AgentSummary[] | undefined>;
 }
 
-export const useChats = create<ChatState>(() => ({ links: {}, transcripts: {} }));
+export const useChats = create<ChatState>(() => ({ links: {}, transcripts: {}, agents: {} }));
 
 export const chatKey = (chat: ChatRef) => `${chat.provider}:${chat.id}`;
+/** A chat's transcript, or with `agent` the transcript of one of its subagents. */
+export const transcriptKey = (chat: ChatRef, agent?: string) => (agent ? `${chatKey(chat)}/agent:${agent}` : chatKey(chat));
 
 function setTranscript(key: string, state: TranscriptState) {
   useChats.setState((s) => ({ transcripts: { ...s.transcripts, [key]: state } }));
@@ -44,15 +50,17 @@ export function applyLinks(list: ChatLink[]) {
 const inflight = new Set<string>();
 
 /** Loads a transcript, or only checks it when its size is already known. */
-export async function refreshTranscript(chat: ChatRef): Promise<void> {
-  const key = chatKey(chat);
+export async function refreshTranscript(chat: ChatRef, agent?: string): Promise<void> {
+  const key = transcriptKey(chat, agent);
   const current = useChats.getState().transcripts[key];
   if (inflight.has(key) || current?.status === "hidden") return;
   inflight.add(key);
   if (!current) setTranscript(key, { status: "loading" });
   try {
     const knownSize = current?.status === "ready" ? current.size : null;
-    const next = await chatRead(chat.cwd, chat.id, knownSize);
+    const next = agent
+      ? await chatReadAgent(chat.cwd, chat.id, agent, knownSize)
+      : await chatRead(chat.cwd, chat.id, knownSize);
     if (next) setTranscript(key, { status: "ready", size: next.size, title: next.title, entries: next.entries });
   } catch (e) {
     if (isNgyError(e) && e.kind === "not_found") {
@@ -94,9 +102,9 @@ export function useChatLinkPolling(enabled: boolean): void {
   }, [enabled]);
 }
 
-/** The transcript of `chat`, kept fresh while the caller is mounted. */
-export function useTranscript(chat: ChatRef | null): TranscriptState | undefined {
-  const key = chat ? chatKey(chat) : null;
+/** The transcript of `chat`, or of its subagent `agent`, kept fresh while the caller is mounted. */
+export function useTranscript(chat: ChatRef | null, agent?: string): TranscriptState | undefined {
+  const key = chat ? transcriptKey(chat, agent) : null;
   const state = useChats((s) => (key ? s.transcripts[key] : undefined));
   const provider = chat?.provider;
   const id = chat?.id;
@@ -104,13 +112,56 @@ export function useTranscript(chat: ChatRef | null): TranscriptState | undefined
   useEffect(() => {
     if (!provider || !id || cwd === undefined) return;
     const ref: ChatRef = { provider, id, cwd };
-    void refreshTranscript(ref);
+    void refreshTranscript(ref, agent);
     const timer = setInterval(() => {
-      if (!document.hidden) void refreshTranscript(ref);
+      if (!document.hidden) void refreshTranscript(ref, agent);
     }, TRANSCRIPT_POLL_MS);
     return () => clearInterval(timer);
-  }, [provider, id, cwd]);
+  }, [provider, id, cwd, agent]);
   return state;
+}
+
+/** Subagent list polling: often while one runs, slower while none does (a new one can still start). */
+const AGENTS_POLL_MS = 2500;
+const AGENTS_IDLE_POLL_MS = 10_000;
+const agentsInflight = new Set<string>();
+
+/** Reloads the subagent list of `chat`. Keeps the old list when nothing changed, so nothing re-renders. */
+export async function refreshAgents(chat: ChatRef): Promise<void> {
+  const key = chatKey(chat);
+  if (agentsInflight.has(key)) return;
+  agentsInflight.add(key);
+  try {
+    const next = await chatAgents(chat.cwd, chat.id);
+    const current = useChats.getState().agents[key];
+    if (!current || JSON.stringify(current) !== JSON.stringify(next)) {
+      useChats.setState((s) => ({ agents: { ...s.agents, [key]: next } }));
+    }
+  } catch (e) {
+    logOnce("warn", `Could not list the agents of chat ${key}: ${errorMessage(e)}`);
+  } finally {
+    agentsInflight.delete(key);
+  }
+}
+
+/** The subagents `chat` started, kept fresh while the caller is mounted. */
+export function useAgents(chat: ChatRef | null): AgentSummary[] | undefined {
+  const key = chat ? chatKey(chat) : null;
+  const agents = useChats((s) => (key ? s.agents[key] : undefined));
+  const provider = chat?.provider;
+  const id = chat?.id;
+  const cwd = chat?.cwd;
+  const every = anyRunning(agents) ? AGENTS_POLL_MS : AGENTS_IDLE_POLL_MS;
+  useEffect(() => {
+    if (!provider || !id || cwd === undefined) return;
+    const ref: ChatRef = { provider, id, cwd };
+    void refreshAgents(ref);
+    const timer = setInterval(() => {
+      if (!document.hidden) void refreshAgents(ref);
+    }, every);
+    return () => clearInterval(timer);
+  }, [provider, id, cwd, every]);
+  return agents;
 }
 
 /** True once a conversation turned out unreadable. */

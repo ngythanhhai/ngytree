@@ -1,9 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { read, logs } = vi.hoisted(() => ({ read: vi.fn(), logs: [] as string[] }));
+const { read, readAgent, agents, logs } = vi.hoisted(() => ({
+  read: vi.fn(),
+  readAgent: vi.fn(),
+  agents: vi.fn(),
+  logs: [] as string[],
+}));
 
 vi.mock("@/entities/chat/api/chat", () => ({
   chatRead: (...args: unknown[]) => read(...args),
+  chatReadAgent: (...args: unknown[]) => readAgent(...args),
+  chatAgents: (...args: unknown[]) => agents(...args),
   chatLinks: vi.fn(),
   chatList: vi.fn(),
 }));
@@ -15,15 +22,17 @@ vi.mock("@/shared/api/invoke", async (orig) => ({
   },
 }));
 
-import { applyLinks, refreshTranscript, useChats } from "@/entities/chat/model/store";
+import { applyLinks, refreshAgents, refreshTranscript, transcriptKey, useChats } from "@/entities/chat/model/store";
 
 const chat = { provider: "claude" as const, id: "abc", cwd: "/work" };
 const entry = { id: "u1", kind: "user" as const, text: "hi" };
 
 beforeEach(() => {
   read.mockReset();
+  readAgent.mockReset();
+  agents.mockReset();
   logs.length = 0;
-  useChats.setState({ links: {}, transcripts: {} });
+  useChats.setState({ links: {}, transcripts: {}, agents: {} });
 });
 
 describe("refreshTranscript", () => {
@@ -63,5 +72,38 @@ describe("applyLinks", () => {
     expect(useChats.getState().links).toBe(first);
     applyLinks([]);
     expect(useChats.getState().links).toEqual({});
+  });
+});
+
+describe("subagents", () => {
+  const agent = {
+    id: "a1",
+    agentType: "Explore",
+    description: "Find the store",
+    toolUseId: "toolu_1",
+    state: "running" as const,
+    depth: 1,
+    updatedAt: 1000,
+  };
+
+  it("keeps the same list when nothing changed, so nothing re-renders", async () => {
+    agents.mockResolvedValue([agent]);
+    await refreshAgents(chat);
+    const before = useChats.getState().agents["claude:abc"];
+    agents.mockResolvedValue([{ ...agent }]);
+    await refreshAgents(chat);
+    expect(useChats.getState().agents["claude:abc"]).toBe(before);
+    agents.mockResolvedValue([{ ...agent, state: "done" }]);
+    await refreshAgents(chat);
+    expect(useChats.getState().agents["claude:abc"]?.[0].state).toBe("done");
+  });
+
+  it("reads a subagent's transcript under its own key", async () => {
+    readAgent.mockResolvedValue({ size: 5, title: "Find the store", entries: [entry] });
+    await refreshTranscript(chat, "a1");
+    expect(readAgent).toHaveBeenCalledWith("/work", "abc", "a1", null);
+    expect(read).not.toHaveBeenCalled();
+    expect(useChats.getState().transcripts[transcriptKey(chat, "a1")]).toMatchObject({ status: "ready", size: 5 });
+    expect(useChats.getState().transcripts[transcriptKey(chat)]).toBeUndefined();
   });
 });

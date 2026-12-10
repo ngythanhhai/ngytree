@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
-import { ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
+import { AgentList, ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
 import { closeSession, NewSessionMenu, sessionName, useSessions, type Session } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { cn } from "@/shared/lib";
@@ -94,6 +94,11 @@ function SessionRow({
           <XIcon className="size-3.5" />
         </button>
       </div>
+      {hasChat && (
+        <ErrorBoundary key={`agents:${chat.id}`} area="Session agents">
+          <AgentList chat={chat} />
+        </ErrorBoundary>
+      )}
       {hasChat && (
         <Collapse open={expanded}>
           <ErrorBoundary key={chat.id} area="Session chat timeline">

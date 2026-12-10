@@ -1,7 +1,8 @@
 import { memo, useMemo, useRef, useState } from "react";
-import { clockTime, cn, markdownPreview } from "@/shared/lib";
+import { clockTime, cn, markdownPreview, useNow } from "@/shared/lib";
+import { AGENT_TICK_MS, anyRunning, shownState } from "../model/agent-state";
 import { AutoHeight, CopyButton } from "@/shared/ui";
-import { useTranscript } from "../model/store";
+import { chatKey, useChats, useTranscript } from "../model/store";
 import type { ChatEntry, ChatRef, Provider } from "../model/types";
 import { EntryDialog } from "./EntryDialog";
 import { EntryMark, entryLabel } from "./EntryMark";
@@ -17,9 +18,12 @@ const Row = memo(function Row({
   provider,
   delay,
   onOpen,
+  running,
 }: {
   entry: ChatEntry;
   provider: Provider;
+  /** The entry started a subagent that is still running. */
+  running?: boolean;
   /** Milliseconds to wait before fading in. */
   delay: number;
   onOpen: () => void;
@@ -51,6 +55,12 @@ const Row = memo(function Row({
         {isAction ? (
           <span className="flex min-w-0 flex-1 items-baseline gap-1.5 font-mono text-[0.6875rem] leading-[17px]">
             {entry.kind === "tool" && <span className="shrink-0 text-dim">{entry.tool}</span>}
+            {running && (
+              <span
+                title="Agent still running"
+                className="size-[7px] shrink-0 animate-spin self-center rounded-full border border-repo/25 border-t-repo border-r-repo motion-reduce:animate-none"
+              />
+            )}
             {entry.kind === "shell" && <span className="shrink-0 text-modified">$</span>}
             <span className={cn("min-w-0 truncate", entry.kind === "shell" ? "text-foreground" : "text-muted-foreground")}>
               {preview}
@@ -82,10 +92,21 @@ const Row = memo(function Row({
 /**
  * A conversation as a timeline under its session or history row: one short line
  * per prompt, reply and command, newest at the bottom. Clicking a line opens it
- * in full. Renders nothing when the conversation cannot be read.
+ * in full. Renders nothing when the conversation cannot be read. With `agent`,
+ * shows the chat of that subagent of `chat` instead.
  */
-export function ChatTimeline({ chat }: { chat: ChatRef }) {
-  const state = useTranscript(chat);
+export function ChatTimeline({ chat, agent }: { chat: ChatRef; agent?: string }) {
+  const state = useTranscript(chat, agent);
+  // Tool calls that started a subagent still at work get a spinner, by the same
+  // rule as the agent list: one silent for long (or cut off by a crash) stops
+  // spinning. The list is kept fresh by the session row; a history chat has none.
+  const agents = useChats((s) => s.agents[chatKey(chat)]);
+  const now = useNow(AGENT_TICK_MS, anyRunning(agents));
+  const running = useMemo(
+    () =>
+      new Set((agents ?? []).filter((a) => a.toolUseId && shownState(a, now) === "busy").map((a) => a.toolUseId)),
+    [agents, now],
+  );
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<number | null>(null);
   // Ids of the rows in the first reveal, in order; they fade in one by one.
@@ -123,6 +144,7 @@ export function ChatTimeline({ chat }: { chat: ChatRef }) {
               entry={entry}
               provider={chat.provider}
               delay={firstReveal.current?.get(entry.id) ?? 0}
+              running={!!entry.toolUseId && running.has(entry.toolUseId)}
               onOpen={() => setOpen(start + i)}
             />
           ))}
