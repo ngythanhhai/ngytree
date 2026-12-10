@@ -36,6 +36,7 @@ function TabItem({
   reorder,
   dragging,
   dropSide,
+  onMoveBy,
 }: {
   current: boolean;
   onScreen: boolean;
@@ -54,6 +55,8 @@ function TabItem({
   dragging?: boolean;
   /** The dragged tab would land on this side of this tab. */
   dropSide?: "before" | "after";
+  /** Moves the tab one place left (-1) or right (1): Option+Shift+Arrow. */
+  onMoveBy: (delta: -1 | 1) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -74,9 +77,13 @@ function TabItem({
         if (e.button === 1) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect();
+        } else if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          e.preventDefault();
+          onMoveBy(e.key === "ArrowLeft" ? -1 : 1);
         }
       }}
       className={cn(
@@ -149,7 +156,7 @@ function TerminalRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean
   const setActive = useSessions((s) => s.setActive);
   const sessions = useMemo(() => all.filter((s: Session) => s.repoId === repo.id), [all, repo.id]);
   const keys = useMemo(() => sessions.map((s) => String(s.id)), [sessions]);
-  const { rowRef, itemProps, dropState } = useReorder(keys, (key, spot) =>
+  const { rowRef, itemProps, dropState, moveBy } = useReorder(keys, (key, spot) =>
     useSessions.getState().move(Number(key), Number(spot.target), spot.after),
   );
 
@@ -160,6 +167,7 @@ function TerminalRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean
           key={s.id}
           reorder={itemProps(String(s.id))}
           {...dropState(String(s.id))}
+          onMoveBy={(delta) => moveBy(String(s.id), delta)}
           current={s.id === activeId}
           onScreen={onScreen}
           title={sessionName(s)}
@@ -203,7 +211,7 @@ function FileRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean; on
   const openFile = useSelection((s) => s.open);
   const docs = useDocs((s) => s.docs);
   const paths = useMemo(() => selection?.open ?? [], [selection]);
-  const { rowRef, itemProps, dropState } = useReorder(paths, (key, spot) =>
+  const { rowRef, itemProps, dropState, moveBy } = useReorder(paths, (key, spot) =>
     useSelection.getState().move(repo.path, key, spot.target, spot.after),
   );
   // Files that share a name also show their folder, so their tabs can be told apart.
@@ -224,6 +232,7 @@ function FileRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean; on
             key={path}
             reorder={itemProps(path)}
             {...dropState(path)}
+            onMoveBy={(delta) => moveBy(path, delta)}
             current={path === selection?.path}
             onScreen={onScreen}
             title={relativeTo(repo.path, path)}
