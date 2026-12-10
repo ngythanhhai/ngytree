@@ -19,7 +19,7 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
   const hasActive = sessions.some((s) => s.id === activeId);
   const panes = panesOf(activeId, split);
   const hostRef = useRef<HTMLDivElement>(null);
-  const dropTarget = useFileDrop(visible && repo !== null);
+  const dropTarget = useFileDrop(visible && repo ? repo.id : null);
 
   const placeOf = (id: number): Place => {
     if (!visible || !repo) return { kind: "hidden" };

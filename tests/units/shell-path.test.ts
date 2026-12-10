@@ -23,8 +23,11 @@ describe("shellQuote", () => {
     expect(shellQuote("/tmp/it's here")).toBe("'/tmp/it'\\''s here'");
   });
 
-  it("quotes a path with a newline, which a backslash could not carry", () => {
-    expect(shellQuote("/tmp/a\nb")).toBe("'/tmp/a\nb'");
+  it("escapes control characters so none reaches the terminal raw", () => {
+    expect(shellQuote("/tmp/a\nb")).toBe("$'/tmp/a\\x0ab'");
+    expect(shellQuote("/tmp/x\x1b[201~\x03")).toBe("$'/tmp/x\\x1b[201~\\x03'");
+    expect(shellQuote("/tmp/it's\ta\\b")).toBe("$'/tmp/it\\'s\\x09a\\\\b'");
+    expect(pastePaths(["/tmp/x\x1b[201~"])).not.toMatch(/\x1b/);
   });
 });
 

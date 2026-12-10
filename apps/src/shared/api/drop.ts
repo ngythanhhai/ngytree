@@ -18,8 +18,11 @@ const IS_MAC = navigator.platform.toLowerCase().includes("mac");
  * passes the view's own coordinates (points) through unscaled, so only other systems are divided.
  */
 export async function onFileDrag(handlers: FileDragHandlers): Promise<() => void> {
-  const scale = IS_MAC ? 1 : window.devicePixelRatio;
-  const point = (p: { x: number; y: number }) => ({ x: p.x / scale, y: p.y / scale });
+  // Read per event: the window can move to a display with another scale.
+  const point = (p: { x: number; y: number }) => {
+    const scale = IS_MAC ? 1 : window.devicePixelRatio;
+    return { x: p.x / scale, y: p.y / scale };
+  };
   return getCurrentWebview().onDragDropEvent((event) => {
     const e = event.payload;
     if (e.type === "enter" || e.type === "over") handlers.over?.(point(e.position));
