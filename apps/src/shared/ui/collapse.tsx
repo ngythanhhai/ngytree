@@ -59,13 +59,15 @@ export function Collapse({
       inert={!open}
       data-animating={animating || undefined}
       className={cn(
-        "grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
+        // minmax(0, 1fr): without it the column grows to the widest unbreakable
+        // line inside (truncated text), and the content overflows the sidebar.
+        "grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none",
         expanded ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0",
         className,
       )}
     >
       {/* Clip only while moving or shut, so focus rings inside are not cut off once open. */}
-      <div className={cn("min-h-0", !settled && "overflow-hidden", innerClassName)}>{children}</div>
+      <div className={cn("min-h-0 min-w-0", !settled && "overflow-hidden", innerClassName)}>{children}</div>
     </div>
   );
 }
