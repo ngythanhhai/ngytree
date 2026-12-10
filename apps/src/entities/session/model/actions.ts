@@ -1,12 +1,14 @@
 import { toast } from "@/shared/lib";
 import { errorMessage } from "@/shared/api";
 import { onSessionExit, onSessionOutput, sessionKill, sessionSpawn } from "../api/pty";
-import { createTerminal, disposeTerminal, getTerminal, writeOutput } from "../lib/terminals";
+import { createTerminal, disposeTerminal, forgetEnded, getTerminal, writeOutput } from "../lib/terminals";
 import type { SessionKind } from "./kinds";
 import { useSessions } from "./store";
 
 /** Exits that arrived before their session was added: the shell can die right after spawn. */
 const earlyExits = new Map<number, number | null>();
+/** Only a session being added can claim an early exit, so a short memory is enough. */
+const MAX_EARLY_EXITS = 64;
 
 function applyExit(id: number, code: number | null) {
   const text = code === null || code === 0 ? "exited" : `exited with code ${code}`;
@@ -62,7 +64,10 @@ export function closeRepoSessions(repoId: string) {
 
 let listening: Promise<unknown> | null = null;
 
-/** Wires backend session events to the terminals and the session list. Safe to call twice. */
+/**
+ * Wires backend session events to the terminals and the session list. Safe to
+ * call twice. A failed setup is not kept, so the next call tries again.
+ */
 export function initSessionEvents(): Promise<unknown> {
   listening ??= Promise.all([
     onSessionOutput(({ id, data }) => {
@@ -73,9 +78,18 @@ export function initSessionEvents(): Promise<unknown> {
       if (s && visibleId !== id && !s.unread) patch(id, { unread: true });
     }),
     onSessionExit(({ id, code }) => {
-      if (useSessions.getState().sessions.some((s) => s.id === id)) applyExit(id, code);
-      else earlyExits.set(id, code);
+      // A session closed in the UI reports its exit after it was removed: nothing to do.
+      if (forgetEnded(id)) return;
+      if (useSessions.getState().sessions.some((s) => s.id === id)) {
+        applyExit(id, code);
+        return;
+      }
+      earlyExits.set(id, code);
+      if (earlyExits.size > MAX_EARLY_EXITS) earlyExits.delete(earlyExits.keys().next().value!);
     }),
-  ]);
+  ]).catch((e: unknown) => {
+    listening = null;
+    throw e;
+  });
   return listening;
 }

@@ -48,3 +48,14 @@ describe("refreshGit", () => {
     expect(useGit.getState().status["/r"]?.is_repo).toBe(false);
   });
 });
+
+describe("refreshGit polling", () => {
+  it("keeps the same status object when nothing changed, so nothing re-renders", async () => {
+    gitStatus.mockResolvedValue(status("main"));
+    await refreshGit("/r");
+    const before = useGit.getState().status["/r"];
+    gitStatus.mockResolvedValue(status("main"));
+    await refreshGit("/r");
+    expect(useGit.getState().status["/r"]).toBe(before);
+  });
+});

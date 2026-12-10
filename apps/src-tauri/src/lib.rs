@@ -3,6 +3,7 @@ mod commands;
 use commands::TauriSessionEvents;
 use ngytree_core::session::SessionManager;
 use std::sync::Arc;
+use tauri::webview::PageLoadEvent;
 use tauri::{Manager, RunEvent};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -24,11 +25,21 @@ pub fn run() {
             app.manage(Arc::new(SessionManager::new(events)));
             Ok(())
         })
+        // A page that (re)loads has lost track of every terminal, so nothing could
+        // read their output or close them any more: end them.
+        .on_page_load(|webview, payload| {
+            if payload.event() == PageLoadEvent::Started
+                && let Some(sessions) = webview.try_state::<Arc<SessionManager>>()
+            {
+                sessions.kill_all();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             commands::list_encodings,
             commands::list_dir,
             commands::read_file,
             commands::write_file,
+            commands::file_stamp,
             commands::create_entry,
             commands::git_status,
             commands::git_head_file,

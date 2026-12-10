@@ -7,4 +7,6 @@ export { parseMarkdown, parseInline, markdownPreview } from "./markdown";
 export type { Block, Inline } from "./markdown";
 export { clockTime, dateTime, duration, relativeTime } from "./time";
 export { copyText } from "./clipboard";
+export { moveItem, dropSpotAt, createDragTracker, useReorder } from "./reorder";
+export type { DropSpot } from "./reorder";
 export { useNow } from "./use-now";

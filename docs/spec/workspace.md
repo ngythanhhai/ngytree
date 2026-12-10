@@ -18,11 +18,12 @@ A window holds several repos. Each repo has its own file tree and its own termin
 └──────────────────────────────────────────────────────────┘
 ```
 
-- **Repo bar**: one tab per opened folder; `+` opens a folder picker. The list is remembered.
+- **Repo bar**: one tab per opened folder; `+` opens a folder picker. The list is remembered. Closing a repo ends its sessions and closes its file tabs; it asks first when sessions run or files have unsaved edits, and names those files.
 - **Left sidebar**: `Files` is the folder tree (lazy, right-click to create a file or folder). `Changes` lists files git reports as changed.
 - **Center**: tabs in two rows above one view.
   - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
   - File row, only while a file is open: one tab per open file, in the order opened. Opening a file that is already open shows its tab. A file with unsaved edits shows a dot; closing it asks first.
+  - Drag a tab sideways to move it within its row; a bar in the repo colour marks where it lands, and near an end the row scrolls. Escape cancels a drag. With a tab focused, `⌥⇧←` / `⌥⇧→` move it one place. Terminal order also sets the order in the sessions sidebar.
   - Each tab has `×` (also middle click). Closing the shown file shows the tab to its right, else to its left. With no file open, the view goes back to the terminal.
   - The view shows the current tab of the row used last; that tab is a box in the repo colour. The current tab of the other row is a grey box.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
@@ -62,7 +63,8 @@ On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` 
 
 - Unsaved edits live in an editor model per file, so switching files or tabs keeps them. Closing the app does not.
 - A file is opened read-only when its bytes are not valid in the chosen encoding, so a save can never write replacement characters.
-- When the window regains focus, open files that were not edited are re-read from disk.
+- Changes made on disk, by an agent or another app, reach open files: every open file is checked when the window regains focus, the file on screen when its tab shows and every 3 seconds. A check compares size and modification time and reads the file only when they differ. A file without unsaved edits is re-read. A file with unsaved edits keeps them and shows a bar: "Discard mine and reload", or "Keep mine", after which the next save overwrites the disk copy.
+- Saving refuses to overwrite a file that changed on disk since it was read, and shows the same bar.
 
 Out of scope for the MVP: git worktree management, rename and delete in the tree, file watching (git status refreshes every few seconds and on window focus), terminal split panes.
 

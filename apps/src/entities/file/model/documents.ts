@@ -15,6 +15,8 @@ export interface DocMeta {
   /** Bytes were invalid for the encoding: the editor is read-only. */
   lossy?: boolean;
   dirty: boolean;
+  /** The file changed on disk while it had unsaved edits: the user picks which copy wins. */
+  changedOnDisk?: boolean;
   eol?: "LF" | "CRLF";
   language?: string;
   line: number;

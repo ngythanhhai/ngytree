@@ -5,12 +5,15 @@ const IS_MAC = navigator.platform.toLowerCase().includes("mac");
 
 export type Shortcuts = Record<ShortcutAction, () => void>;
 
+/** A dialog is open: app shortcuts would act on the window behind it. */
+const dialogOpen = () => document.querySelector('[data-slot="dialog-content"], [data-slot="alert-dialog-content"]') !== null;
+
 /** Window-wide shortcuts; see `matchShortcut` for which keys they use. */
 export function useShortcuts(actions: Shortcuts) {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const action = matchShortcut(e, IS_MAC);
-      if (!action) return;
+      if (!action || dialogOpen()) return;
       e.preventDefault();
       e.stopPropagation();
       actions[action]();

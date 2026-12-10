@@ -15,6 +15,7 @@ import { startSession, useSessions } from "@/entities/session";
 import { cn, usePanelWidth } from "@/shared/lib";
 import { ErrorBoundary, ResizeHandle } from "@/shared/ui";
 import { requestCloseFile } from "../model/close-file";
+import { closeRepo } from "../model/close-repo";
 import { useLayout } from "../model/layout";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
@@ -138,6 +139,7 @@ export function WorkspacePage() {
   return (
     <div className="flex h-full flex-col">
       <RepoBar
+        onClose={closeRepo}
         actions={
           <>
             <BarButton label="Files sidebar" hint="⌘B" pressed={showLeft} onClick={() => toggle("left")}>
