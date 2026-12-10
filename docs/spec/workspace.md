@@ -25,6 +25,7 @@ A window holds several repos. Each repo has its own file tree and its own termin
   - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
   - File row, only while a file is open: one tab per open file, in the order opened. Opening a file that is already open shows its tab. A file with unsaved edits shows a dot; closing it asks first.
   - Drag a tab sideways to move it within its row; a bar in the repo colour marks where it lands, and near an end the row scrolls. Escape cancels a drag. With a tab focused, `⌥⇧←` / `⌥⇧→` move it one place. Terminal order also sets the order in the sessions sidebar.
+  - **Split**: the button after `+` in the terminal row, `⌘\`, or right-click a terminal tab splits the view in two side by side: a new terminal, or the tab picked, opens on the right with the focus and the terminal shown moves left. Clicking a tab shows it in the focused pane; the other pane's tab has a faint repo-coloured outline, and picking it (or clicking inside that pane) moves the focus there. The focused pane has a repo-coloured line on top. Drag the divider (or focus it and use `←` / `→`) to resize, from 20% to 80%; double-click it for half and half. The width is kept per repo for the next split. The same button or `⌘\` goes back to one pane, and so does closing either pane's terminal. Split is per repo, at most two panes, and hidden while a file is shown.
   - Each tab has `×` (also middle click). Closing the shown file shows the tab to its right, else to its left. With no file open, the view goes back to the terminal.
   - The view shows the current tab of the row used last; that tab is a box in the repo colour. The current tab of the other row is a grey box.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
@@ -50,6 +51,7 @@ A window holds several repos. Each repo has its own file tree and its own termin
 | `⌘1` / `⌘2` | Show the current terminal / the current file |
 | `⌘W` | Close the file tab on screen (terminal tabs close with `×` only, so an agent is never closed by accident) |
 | `⌘B` / `⇧⌘B` | Show or hide the files sidebar / the sessions sidebar |
+| `⌘\` | Split the terminal view with a new terminal, or back to one pane |
 | `⌘,` | Settings |
 | `⌘⇧[` / `⌘⇧]` | Previous / next repo |
 | `⌘S` | Save (in the editor) |
@@ -67,7 +69,7 @@ On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` 
 - Changes made on disk, by an agent or another app, reach open files: every open file is checked when the window regains focus, the file on screen when its tab shows and every 3 seconds. A check compares size and modification time and reads the file only when they differ. A file without unsaved edits is re-read. A file with unsaved edits keeps them and shows a bar: "Discard mine and reload", or "Keep mine", after which the next save overwrites the disk copy.
 - Saving refuses to overwrite a file that changed on disk since it was read, and shows the same bar.
 
-Out of scope for the MVP: git worktree management, file watching (git status refreshes every few seconds and on window focus), terminal split panes.
+Out of scope for the MVP: git worktree management, file watching (git status refreshes every few seconds and on window focus).
 
 ## Settings and sidebars
 

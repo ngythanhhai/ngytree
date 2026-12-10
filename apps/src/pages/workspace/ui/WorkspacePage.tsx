@@ -18,6 +18,7 @@ import { requestCloseFile } from "../model/close-file";
 import { closeRepo } from "../model/close-repo";
 import { entryChanges } from "../model/entry-changes";
 import { useLayout } from "../model/layout";
+import { toggleSplit } from "../model/split-terminal";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
 import { EmptyState } from "./EmptyState";
@@ -133,6 +134,11 @@ export function WorkspacePage() {
       openSettings: () => setSettingsOpen(true),
       previousRepo: () => step(-1),
       nextRepo: () => step(1),
+      toggleSplit: () => {
+        if (!repo) return;
+        void toggleSplit(repo);
+        setTab("terminal");
+      },
     };
   }, [repo, setActive, toggle]);
   useShortcuts(shortcuts);

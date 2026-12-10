@@ -27,6 +27,14 @@ describe("matchShortcut on macOS", () => {
     expect(matchShortcut(key("KeyB", { ctrlKey: true, shiftKey: true }), false)).toBe("toggleLeft");
   });
 
+  it("splits the terminal view with Cmd+Backslash, Ctrl+Shift+Backslash elsewhere", () => {
+    expect(matchShortcut(key("Backslash", { metaKey: true }), true)).toBe("toggleSplit");
+    expect(matchShortcut(key("Backslash", { metaKey: true, shiftKey: true }), true)).toBeNull();
+    expect(matchShortcut(key("Backslash", { ctrlKey: true, shiftKey: true }), false)).toBe("toggleSplit");
+    // A bare Ctrl+\ is the shell's (SIGQUIT).
+    expect(matchShortcut(key("Backslash", { ctrlKey: true }), false)).toBeNull();
+  });
+
   it("leaves Ctrl keys to the shell", () => {
     expect(matchShortcut(key("KeyT", { ctrlKey: true }), true)).toBeNull();
     expect(matchShortcut(key("KeyO", { ctrlKey: true }), true)).toBeNull();

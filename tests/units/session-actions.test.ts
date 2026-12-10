@@ -41,7 +41,7 @@ beforeEach(() => {
   kill.mockClear();
   order.length = 0;
   Object.values(terminals).forEach((fn) => fn.mockClear());
-  useSessions.setState({ sessions: [], activeByRepo: {}, autoStarted: {}, visibleId: null });
+  useSessions.setState({ sessions: [], activeByRepo: {}, autoStarted: {}, splitByRepo: {}, ratioByRepo: {}, visibleIds: [] });
 });
 
 describe("startSession", () => {

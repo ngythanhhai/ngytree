@@ -12,7 +12,7 @@ const session = (id: number, repoId: string, extra: Partial<Session> = {}): Sess
   ...extra,
 });
 
-beforeEach(() => useSessions.setState({ sessions: [], activeByRepo: {}, autoStarted: {}, visibleId: null }));
+beforeEach(() => useSessions.setState({ sessions: [], activeByRepo: {}, autoStarted: {}, splitByRepo: {}, ratioByRepo: {}, visibleIds: [] }));
 
 describe("session store", () => {
   it("makes a new session the repo's active one", () => {

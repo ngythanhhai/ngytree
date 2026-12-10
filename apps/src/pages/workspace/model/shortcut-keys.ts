@@ -8,7 +8,8 @@ export type ShortcutAction =
   | "toggleRight"
   | "openSettings"
   | "previousRepo"
-  | "nextRepo";
+  | "nextRepo"
+  | "toggleSplit";
 
 type KeyInfo = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
@@ -40,6 +41,8 @@ export function matchShortcut(e: KeyInfo, isMac: boolean): ShortcutAction | null
       // a bare Ctrl+B belongs to the shell, so the right sidebar has no key there.
       if (plain) return "toggleLeft";
       return isMac ? "toggleRight" : null;
+    case "Backslash":
+      return plain ? "toggleSplit" : null;
     case "Comma":
       return plain ? "openSettings" : null;
     case "BracketLeft":

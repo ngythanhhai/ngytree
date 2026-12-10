@@ -16,6 +16,8 @@ export function useShortcuts(actions: Shortcuts) {
       if (!action || dialogOpen()) return;
       e.preventDefault();
       e.stopPropagation();
+      // A held key would split and unsplit over and over.
+      if (e.repeat && action === "toggleSplit") return;
       actions[action]();
     };
     // Capture, so the terminal and the editor do not swallow the key first.
