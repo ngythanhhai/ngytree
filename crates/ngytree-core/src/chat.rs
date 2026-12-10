@@ -492,6 +492,11 @@ static READS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0
 
 /// Reads a transcript, parsing only what was appended since the last read.
 /// `None` when the caller, at `known_size`, is already up to date.
+///
+/// Relies on transcripts only growing at the end, as Claude Code writes them.
+/// A file that was rewritten is noticed only when the bytes just before the
+/// last parsed offset changed, or it got shorter; an edit further up in a file
+/// that also grew is not seen until the transcript is read from the start again.
 fn read_since(
     path: &Path,
     sidechains: bool,
