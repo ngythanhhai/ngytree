@@ -1,0 +1,12 @@
+<!-- Source of the app icon. Regenerate the set: pnpm --dir apps exec tauri icon src-tauri/icons/app-icon.svg (then drop the android/, ios/ and 64x64.png outputs). -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d222b"/><stop offset="1" stop-color="#0d0f13"/></linearGradient><linearGradient id="ice" gradientUnits="userSpaceOnUse" x1="0" y1="820" x2="0" y2="260"><stop offset="0" stop-color="#3f9fd1"/><stop offset="1" stop-color="#8fd8f7"/></linearGradient></defs><rect x="100" y="100" width="824" height="824" rx="185" fill="url(#bg)"/><rect x="100.5" y="100.5" width="823" height="823" rx="184.5" fill="none" stroke="#ffffff" stroke-opacity=".08" stroke-width="3"/>
+<g fill="none" stroke="#e6e8ec" stroke-width="44" stroke-linecap="round" stroke-linejoin="round">
+<path d="M512 760 V470"/>
+<path d="M512 560 L392 450"/>
+<path d="M512 520 L640 410"/>
+</g>
+<circle cx="392" cy="420" r="92" fill="url(#ice)"/>
+<circle cx="640" cy="380" r="104" fill="url(#ice)"/>
+<circle cx="512" cy="330" r="82" fill="#8fd8f7"/>
+<path d="M392 760 H632" stroke="#5b6372" stroke-width="40" stroke-linecap="round"/>
+</svg>
