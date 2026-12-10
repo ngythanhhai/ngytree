@@ -39,7 +39,8 @@ export function TerminalView({
       entry.term.open(el);
       entry.host = el;
     }
-    const observer = new ResizeObserver(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fit = () => {
       // A hidden terminal has no size; fitting it would collapse it to one cell.
       if (el.clientWidth > 0 && el.clientHeight > 0) {
         try {
@@ -48,9 +49,19 @@ export function TerminalView({
           /* xterm throws while it has no layout yet */
         }
       }
+    };
+    // Each fit that changes the size resizes the PTY, and a TUI such as an agent
+    // redraws on every resize: while a divider or the window is being dragged,
+    // fit once it settles.
+    const observer = new ResizeObserver(() => {
+      clearTimeout(timer);
+      timer = setTimeout(fit, 60);
     });
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      clearTimeout(timer);
+      observer.disconnect();
+    };
   }, [id]);
 
   useEffect(() => {
@@ -73,7 +84,8 @@ export function TerminalView({
       entry?.term.focus();
     });
     return () => cancelAnimationFrame(frame);
-  }, [shown, focused, id]);
+    // `place.kind` too: after going back to one pane the terminal that stays takes the keyboard again.
+  }, [shown, focused, id, place.kind]);
 
   return (
     <div

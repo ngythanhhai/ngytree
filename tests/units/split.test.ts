@@ -44,9 +44,9 @@ describe("split terminal view", () => {
     expect(panes()).toMatchObject({ left: 1, right: 4, focused: "right" });
   });
 
-  it("moves the focus between panes, by side or by picking the other pane's tab", () => {
+  it("moves the focus to the other pane when its tab is picked", () => {
     s().split("r", 2);
-    s().focusPane("r", "left");
+    s().setActive("r", 1);
     expect(panes()).toMatchObject({ left: 1, right: 2, focused: "left" });
     expect(s().activeByRepo.r).toBe(1);
     s().setActive("r", 2);

@@ -57,8 +57,6 @@ interface SessionsState {
   split: (repoId: string, id: number, left?: number) => void;
   /** Back to one pane, showing the focused session. */
   unsplit: (repoId: string) => void;
-  /** Focuses the pane on `side`. */
-  focusPane: (repoId: string, side: "left" | "right") => void;
   setSplitRatio: (repoId: string, ratio: number) => void;
   /** Moves session `id` just before session `target`, or just after it with `after`. */
   move: (id: number, target: number, after: boolean) => void;
@@ -134,17 +132,6 @@ export const useSessions = create<SessionsState>((set) => ({
       };
     }),
   unsplit: (repoId) => set((s) => (s.splitByRepo[repoId] ? { splitByRepo: without(s.splitByRepo, repoId) } : s)),
-  focusPane: (repoId, side) =>
-    set((s) => {
-      const split = s.splitByRepo[repoId];
-      const active = s.activeByRepo[repoId];
-      if (!split || split.otherSide !== side || active === undefined) return s;
-      const otherSide = side === "left" ? "right" : "left";
-      return {
-        activeByRepo: { ...s.activeByRepo, [repoId]: split.other },
-        splitByRepo: { ...s.splitByRepo, [repoId]: { ...split, other: active, otherSide } },
-      };
-    }),
   setSplitRatio: (repoId, ratio) =>
     set((s) => {
       const split = s.splitByRepo[repoId];

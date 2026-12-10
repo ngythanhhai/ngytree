@@ -34,7 +34,16 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
     const target = e.currentTarget;
     target.setPointerCapture(e.pointerId);
     const rect = host.getBoundingClientRect();
-    const move = (ev: PointerEvent) => useSessions.getState().setSplitRatio(repo.id, (ev.clientX - rect.left) / rect.width);
+    // At most one layout change per frame.
+    let frame = 0;
+    let x = e.clientX;
+    const move = (ev: PointerEvent) => {
+      x = ev.clientX;
+      frame ||= requestAnimationFrame(() => {
+        frame = 0;
+        useSessions.getState().setSplitRatio(repo.id, (x - rect.left) / rect.width);
+      });
+    };
     const end = () => {
       target.removeEventListener("pointermove", move);
       target.removeEventListener("pointerup", end);
