@@ -24,7 +24,7 @@ A window holds several repos. Each repo has its own file tree and its own termin
   - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
   - File row, only while a file is open: one tab per open file, in the order opened. Opening a file that is already open shows its tab. A file with unsaved edits shows a dot; closing it asks first.
   - Each tab has `×` (also middle click). Closing the shown file shows the tab to its right, else to its left. With no file open, the view goes back to the terminal.
-  - The view shows the current tab of the row used last; that tab gets the accent bar.
+  - The view shows the current tab of the row used last; that tab is a box in the repo colour. The current tab of the other row is a grey box.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
   - When Claude Code runs in a session, clicking the session (or its chevron) opens the chat as a timeline below it; clicking the selected session again closes it. The timeline shows one short line per prompt (filled dot), reply (hollow dot), tool call or `!` shell command (square). The latest 30 show first; "Show earlier" adds more. Commands have a copy button.
   - Clicking a line opens it in full in a dialog: Markdown rendered, every code block and command with a copy button, `←` / `→` to step through the chat.

@@ -19,8 +19,8 @@ import { closeFileNow, requestCloseFile, usePendingClose } from "../model/close-
 export type Tab = "terminal" | "file";
 
 /**
- * One tab. `current` marks the tab its row would show; `onScreen` adds that this
- * row is the one on screen, which is when the tab gets the accent bar.
+ * One tab, drawn as a box. `current` marks the tab its row would show (a grey
+ * box); `onScreen` adds that this row is the one on screen (a box in the repo colour).
  */
 function TabItem({
   current,
@@ -70,12 +70,12 @@ function TabItem({
         }
       }}
       className={cn(
-        "group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-t-md pr-1 pl-2.5 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
+        "group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2.5 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
         current && onScreen
-          ? "bg-background text-foreground"
+          ? "bg-repo/15 text-foreground ring-1 ring-repo/45 ring-inset"
           : current
-            ? "bg-background/40 text-foreground"
-            : "text-muted-foreground hover:bg-background/30 hover:text-foreground",
+            ? "bg-accent text-foreground"
+            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
       {icon}
@@ -99,7 +99,6 @@ function TabItem({
           <XIcon className="size-3.5" />
         </button>
       </span>
-      {current && onScreen && <span className="absolute inset-x-1.5 top-0 h-0.5 rounded-full bg-repo" />}
     </div>
   );
 }
@@ -109,7 +108,7 @@ function Row({ label, className, children }: { label: string; className?: string
     <div
       role="tablist"
       aria-label={label}
-      className={cn("flex shrink-0 items-end gap-0.5 overflow-x-auto bg-panel px-1.5 [scrollbar-width:none]", className)}
+      className={cn("flex shrink-0 items-center gap-1 overflow-x-auto bg-panel px-1.5 [scrollbar-width:none]", className)}
     >
       {children}
     </div>
@@ -123,7 +122,7 @@ function TerminalRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean
   const sessions = useMemo(() => all.filter((s: Session) => s.repoId === repo.id), [all, repo.id]);
 
   return (
-    <Row label="Terminals" className="h-9 pt-1">
+    <Row label="Terminals" className="h-9 py-1">
       {sessions.map((s) => (
         <TabItem
           key={s.id}
@@ -155,7 +154,7 @@ function TerminalRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean
             type="button"
             title="New terminal or agent"
             aria-label="New terminal or agent"
-            className="mb-1 ml-0.5 grid size-7 shrink-0 place-items-center self-end rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:bg-accent data-popup-open:text-foreground"
+            className="ml-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:bg-accent data-popup-open:text-foreground"
           >
             <PlusIcon className="size-4" />
           </button>
@@ -179,7 +178,7 @@ function FileRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean; on
 
   if (!paths.length) return null;
   return (
-    <Row label="Open files" className="h-8 border-t border-border/60 pt-0.5">
+    <Row label="Open files" className="h-8 border-t border-border/60 py-1">
       {paths.map((path) => {
         const name = basename(path);
         const dir = dirname(relativeTo(repo.path, path));
