@@ -1012,7 +1012,7 @@ fn tagged<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 }
 
 /// The tag when `text` is a notice the agent wrapped in one, such as `<local-command-stdout>`.
-/// The agent's wrappers have a lowercase name with a hyphen or underscore and a closing tag, which keeps a prompt
+/// The agent's wrappers have a lowercase name with a hyphen or underscore, a closing tag, and end with a tag, which keeps a prompt
 /// that merely starts with `<` (`<Button /> is misaligned`, `<div> overflows`) from being taken for one.
 fn wrapper_tag(text: &str) -> Option<&str> {
     let rest = text.trim_start().strip_prefix('<')?;
@@ -1021,7 +1021,8 @@ fn wrapper_tag(text: &str) -> Option<&str> {
     let tag = &rest[..end];
     let named = tag.contains(['-', '_']) && tag.starts_with(|c: char| c.is_ascii_lowercase());
     let opened = rest[end..].starts_with(['>', ' ', '\n', '\t']);
-    (named && opened && text.contains(&format!("</{tag}>"))).then_some(tag)
+    let closed = text.trim_end().ends_with('>') && text.contains(&format!("</{tag}>"));
+    (named && opened && closed).then_some(tag)
 }
 
 /// Removes `<system-reminder>` blocks the agent adds to prompts.
@@ -1304,6 +1305,7 @@ mod tests {
             prompt("p1", "<Button /> is misaligned"),
             prompt("p2", "<div> overflows its parent"),
             prompt("p3", "<my-widget> never renders"),
+            prompt("p4", "<router-link to=\"/\">Home</router-link> is broken"),
             prompt("n1", "<local-command-stdout>done</local-command-stdout>"),
             prompt("n2", "<task-notification>\nfinished\n</task-notification>"),
             prompt(
@@ -1314,7 +1316,7 @@ mod tests {
         .concat();
         let parsed = parse_transcript(&text, false).unwrap();
         let ids: Vec<&str> = parsed.entries.iter().map(|e| e.id.as_str()).collect();
-        assert_eq!(ids, ["p1", "p2", "p3"]);
+        assert_eq!(ids, ["p1", "p2", "p3", "p4"]);
     }
 
     #[test]
