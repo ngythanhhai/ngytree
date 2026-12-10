@@ -1,7 +1,8 @@
 import { memo, useState } from "react";
+import { createPortal } from "react-dom";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
 import { deleteEntry, renameEntry, unsavedFilesUnder, useSelection, type EntryKind } from "@/entities/file";
-import { badgeFor, refreshGit, useRepos, type GitEntry, type Repo } from "@/entities/repo";
+import { badgeFor, refreshGit, type GitEntry, type Repo } from "@/entities/repo";
 import { errorMessage, revealInFileManager } from "@/shared/api";
 import { basename, cn, dirname, relativeTo, toast } from "@/shared/lib";
 import {
@@ -22,6 +23,8 @@ import {
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu";
 import { FileTypeIcon } from "@/entities/file";
+import { holdsOpenRepo } from "../model/entry-guards";
+import { useEntryDrag } from "../model/useEntryDrag";
 import type { Tree } from "../model/useTree";
 import { CreateRow } from "./CreateRow";
 
@@ -34,10 +37,25 @@ interface RowProps {
   selected: boolean;
   change: GitEntry | undefined;
   hasChanges: boolean;
+  /** A dragged entry would move into this folder if released now. */
+  dropTarget: boolean;
   onActivate: (path: string, isDir: boolean) => void;
+  onDragStart: (e: React.PointerEvent, entry: { path: string; name: string; isDir: boolean }) => void;
 }
 
-const TreeRow = memo(function TreeRow({ name, path, isDir, depth, open, selected, change, hasChanges, onActivate }: RowProps) {
+const TreeRow = memo(function TreeRow({
+  name,
+  path,
+  isDir,
+  depth,
+  open,
+  selected,
+  change,
+  hasChanges,
+  dropTarget,
+  onActivate,
+  onDragStart,
+}: RowProps) {
   const badge = change ? badgeFor(change.kind) : null;
   return (
     <div className="px-1.5 [content-visibility:auto] [contain-intrinsic-size:auto_24px]">
@@ -49,9 +67,11 @@ const TreeRow = memo(function TreeRow({ name, path, isDir, depth, open, selected
         data-dir={isDir ? "1" : "0"}
         title={path}
         onClick={() => onActivate(path, isDir)}
+        onPointerDown={(e) => onDragStart(e, { path, name, isDir })}
         className={cn(
           "flex h-6 cursor-default items-center gap-1.5 rounded-sm pr-2 text-[0.78125rem]",
           selected ? "bg-accent text-foreground" : "hover:bg-accent/50",
+          dropTarget && "bg-primary/15 ring-1 ring-primary/50 ring-inset",
           change?.kind === "deleted" && "line-through",
         )}
         style={{ paddingLeft: 6 + depth * 12 }}
@@ -89,12 +109,6 @@ export interface EntryChanges {
   onDeleted: (path: string) => void;
 }
 
-/** Why `path` may not be renamed or deleted from the tree: it is, or holds, another open repo. */
-function holdsOpenRepo(path: string): string | null {
-  const repo = useRepos.getState().repos.find((r) => r.path === path || r.path.startsWith(`${path}/`));
-  return repo ? `${repo.name} is open in NgyTree; close it first` : null;
-}
-
 export function FileTree({
   repo,
   tree,
@@ -115,6 +129,8 @@ export function FileTree({
   const [menuTarget, setMenuTarget] = useState<{ path: string; isDir: boolean } | null>(null);
   /** The entry the delete dialog asks about, with its open files that have unsaved edits. */
   const [deleting, setDeleting] = useState<{ path: string; isDir: boolean; unsaved: string[] } | null>(null);
+  const { dragging, start: startDrag } = useEntryDrag(repo, tree, active, entryChanges.onRenamed);
+  const dropDest = dragging?.dest ?? null;
 
   /** Renames the entry being edited. Throws the backend error so the input can show it. */
   const submitRename = async (name: string) => {
@@ -206,7 +222,9 @@ export function FileTree({
         selected={entry.path === selectedPath}
         change={changes.get(rel)}
         hasChanges={entry.is_dir && changedDirs.has(rel)}
+        dropTarget={dropDest === entry.path}
         onActivate={onActivate}
+        onDragStart={startDrag}
       />,
     );
     if (entry.is_dir && tree.creating?.parent === entry.path) rows.push(createRow(depth + 1));
@@ -219,11 +237,12 @@ export function FileTree({
           <div
             role="tree"
             aria-label={`Files in ${repo.name}`}
+            data-tree-root={repo.path}
             onContextMenuCapture={(e) => {
               const row = (e.target as HTMLElement).closest<HTMLElement>("[data-path]");
               setMenuTarget(row ? { path: row.dataset.path!, isDir: row.dataset.dir === "1" } : null);
             }}
-            className="min-h-0 flex-1 overflow-y-auto py-1.5"
+            className={cn("min-h-0 flex-1 overflow-y-auto py-1.5", dropDest === repo.path && "bg-primary/5 ring-1 ring-primary/40 ring-inset")}
           />
         }
       >
@@ -266,6 +285,17 @@ export function FileTree({
         <ContextMenuSeparator />
         <ContextMenuItem onClick={tree.refresh}>Refresh</ContextMenuItem>
       </ContextMenuContent>
+      {dragging &&
+        createPortal(
+          <div
+            className="pointer-events-none fixed z-50 flex max-w-60 items-center gap-1.5 rounded-md border bg-popover px-2 py-1 text-[0.75rem] text-popover-foreground shadow-md"
+            style={{ left: dragging.x + 14, top: dragging.y + 14 }}
+          >
+            {dragging.entry.isDir ? <FolderIcon className="size-3.5 shrink-0" /> : <FileTypeIcon name={dragging.entry.name} className="size-3.5 shrink-0" />}
+            <span className="truncate">{dragging.entry.name}</span>
+          </div>,
+          document.body,
+        )}
       <AlertDialog open={deleting !== null} onOpenChange={(open) => !open && setDeleting(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>

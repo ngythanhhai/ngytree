@@ -1,5 +1,6 @@
 import { useRef } from "react";
 import { PlusIcon, TerminalSquareIcon } from "lucide-react";
+import { useDragTerminal } from "@/entities/file";
 import { NewSessionMenu, panesOf, useSessions } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { Button } from "@/shared/ui/button";
@@ -19,7 +20,9 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
   const hasActive = sessions.some((s) => s.id === activeId);
   const panes = panesOf(activeId, split);
   const hostRef = useRef<HTMLDivElement>(null);
-  const dropTarget = useFileDrop(visible && repo ? repo.id : null);
+  const fileDropTarget = useFileDrop(visible && repo ? repo.id : null);
+  const treeDragTarget = useDragTerminal((s) => s.id);
+  const dropTarget = fileDropTarget ?? treeDragTarget;
 
   const placeOf = (id: number): Place => {
     if (!visible || !repo) return { kind: "hidden" };

@@ -174,6 +174,7 @@ export function useTree(root: string, active: boolean) {
     cancelRename: () => setRenaming(null),
     renamed,
     removed,
+    open,
     toggle,
     refresh,
     collapseAll,
