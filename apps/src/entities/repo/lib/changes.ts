@@ -38,7 +38,3 @@ export function groupChanges(entries: readonly GitEntry[]): { staged: ChangeRow[
   }
   return { staged, unstaged };
 }
-
-/** The paths to unstage for `rows`: a staged rename also gives back its old path. */
-export const unstagePaths = (rows: readonly ChangeRow[]) =>
-  rows.flatMap(({ entry }) => (entry.original ? [entry.path, entry.original] : [entry.path]));

@@ -12,6 +12,7 @@ export const NOT_A_REPO: GitStatus = {
   ahead: 0,
   behind: 0,
   entries: [],
+  staged_elsewhere: 0,
 };
 
 interface GitState {

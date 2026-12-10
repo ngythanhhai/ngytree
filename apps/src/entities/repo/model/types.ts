@@ -30,4 +30,6 @@ export interface GitStatus {
   ahead: number;
   behind: number;
   entries: GitEntry[];
+  /** Staged changes outside the opened folder (a folder inside a repo): a commit takes them too. */
+  staged_elsewhere: number;
 }

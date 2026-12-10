@@ -149,10 +149,10 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `create_entry` | `root, parent, name, kind` (`file` or `dir`) | new path. `name` may contain `/`. Never overwrites |
 | `rename_entry` | `root, path, new_name` | new path. Same folder, one name (no `/`). Never overwrites; a case-only change is allowed. Refuses the repo root and `.git`. A symlink is renamed itself |
 | `delete_entry` | `root, path` | nothing. Moves the entry to the system Trash (macOS; elsewhere `unsupported`). Never deletes for good. Refuses the repo root and `.git` |
-| `git_status` | `root` | `{ is_repo, branch, detached, upstream, ahead, behind, entries[] }`; an entry is `{ path, kind, staged, index, worktree, original }`: `index` and `worktree` are the staged and unstaged sides (`null` when none), `original` the path before a staged rename |
-| `git_stage` | `root, paths` | nothing. Stages the files (relative to `root`) as they are, deletions included |
-| `git_unstage` | `root, paths` | nothing. Takes the files out of the index, keeping them; before the first commit, out of the index altogether |
-| `git_commit` | `root, message` | the new commit's short hash. The message goes in as is (stdin); hooks run, and a failure carries git's message as `git` |
+| `git_status` | `root` | `{ is_repo, branch, detached, upstream, ahead, behind, entries[], staged_elsewhere }`; `staged_elsewhere` counts staged changes outside `root` when it is a folder inside a repo; an entry is `{ path, kind, staged, index, worktree, original }`: `index` and `worktree` are the staged and unstaged sides (`null` when none), `original` the path before a staged rename |
+| `git_stage` | `root, paths` | nothing. Stages the files (relative to `root`) as they are, deletions included; paths with no change any more are skipped |
+| `git_unstage` | `root, paths` | nothing. Takes the files out of the index, keeping them, a staged rename with its old path; before the first commit, out of the index altogether |
+| `git_commit` | `root, message` | the new commit's short hash. The message goes in as is (stdin); hooks run, and a failure carries git's message as `git`. Stopped after 5 minutes |
 | `git_head_file` | `root, path, encoding?` | `FileContent` of the file at `HEAD`, or `null` |
 | `session_spawn` | `cwd, cols, rows, agent?` | session id (login shell in a PTY). `agent` is `claude`, `codex` or `agy`: the shell runs it first |
 | `session_write` | `id, data` | nothing |

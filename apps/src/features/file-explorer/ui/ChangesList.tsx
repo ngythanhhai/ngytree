@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { MinusIcon, PlusIcon } from "lucide-react";
 import { useSelection } from "@/entities/file";
 import {
@@ -8,7 +8,6 @@ import {
   gitUnstage,
   groupChanges,
   refreshGit,
-  unstagePaths,
   type ChangeRow,
   type GitStatus,
   type Repo,
@@ -108,7 +107,7 @@ export function ChangesList({ repo, status }: { repo: Repo; status: GitStatus | 
   const openFile = useSelection((s) => s.open);
   const message = useCommitDrafts((s) => s.drafts[repo.path] ?? "");
   const setMessage = useCommitDrafts((s) => s.set);
-  const [busy, setBusy] = useState(false);
+  const busy = useCommitDrafts((s) => !!s.busy[repo.path]);
   const { staged, unstaged } = useMemo(() => groupChanges(status?.entries ?? []), [status]);
 
   if (!status) return <p className="px-3 py-6 text-center text-[0.78125rem] text-dim">Reading git status…</p>;
@@ -118,21 +117,25 @@ export function ChangesList({ repo, status }: { repo: Repo; status: GitStatus | 
 
   /** Runs one git action at a time; git's message shows on failure. Status refreshes either way. */
   const run = async (action: () => Promise<unknown>, failure: string) => {
-    if (busy) return;
-    setBusy(true);
+    const drafts = useCommitDrafts.getState();
+    if (drafts.busy[repo.path]) return;
+    drafts.setBusy(repo.path, true);
     try {
       await action();
     } catch (e) {
       toast.error(`${failure}: ${errorMessage(e)}`);
     } finally {
-      setBusy(false);
+      useCommitDrafts.getState().setBusy(repo.path, false);
       void refreshGit(repo.path);
     }
   };
   const stage = (rows: ChangeRow[]) => void run(() => gitStage(repo.path, rows.map((r) => r.entry.path)), "Could not stage");
-  const unstage = (rows: ChangeRow[]) => void run(() => gitUnstage(repo.path, unstagePaths(rows)), "Could not unstage");
+  // A staged rename's old path is found again by the backend.
+  const unstage = (rows: ChangeRow[]) => void run(() => gitUnstage(repo.path, rows.map((r) => r.entry.path)), "Could not unstage");
 
-  const blocked = !staged.length ? "Stage the changes to commit first" : !message.trim() ? "Write a commit message first" : null;
+  const elsewhere = status.staged_elsewhere;
+  const toCommit = staged.length + elsewhere;
+  const blocked = !toCommit ? "Stage the changes to commit first" : !message.trim() ? "Write a commit message first" : null;
   const commit = () => {
     if (blocked || busy) return;
     void run(async () => {
@@ -151,6 +154,7 @@ export function ChangesList({ repo, status }: { repo: Repo; status: GitStatus | 
           spellCheck
           aria-label="Commit message"
           placeholder={`Message (${IS_MAC ? "⌘" : "Ctrl+"}↩ to commit)`}
+          readOnly={busy}
           onChange={(e) => setMessage(repo.path, e.target.value)}
           onKeyDown={(e) => {
             // Enter that confirms an IME candidate (Japanese, Chinese, Korean) must not commit.
@@ -162,8 +166,13 @@ export function ChangesList({ repo, status }: { repo: Repo; status: GitStatus | 
           className="field-sizing-content max-h-40 min-h-[3.25rem] w-full resize-none rounded-md border bg-background px-2 py-1.5 text-[0.78125rem] leading-snug outline-none select-text placeholder:text-dim focus-visible:ring-2 focus-visible:ring-ring/60"
         />
         <Button size="sm" className="w-full" disabled={!!blocked || busy} title={blocked ?? undefined} onClick={commit}>
-          {busy ? "Working…" : staged.length ? `Commit ${staged.length} file${staged.length > 1 ? "s" : ""}` : "Commit"}
+          {busy ? "Working…" : toCommit ? `Commit ${toCommit} file${toCommit > 1 ? "s" : ""}` : "Commit"}
         </Button>
+        {elsewhere > 0 && (
+          <p className="text-[0.6875rem] leading-snug text-modified">
+            {elsewhere} staged file{elsewhere > 1 ? "s" : ""} outside this folder will be committed too.
+          </p>
+        )}
       </div>
       {status.entries.length === 0 ? (
         <p className="px-3 py-6 text-center text-[0.78125rem] text-dim">No changes. The working tree is clean.</p>

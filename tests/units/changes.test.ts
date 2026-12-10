@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { groupChanges, unstagePaths } from "@/entities/repo/lib/changes";
+import { groupChanges } from "@/entities/repo/lib/changes";
 import type { GitEntry } from "@/entities/repo/model/types";
 
 const entry = (path: string, index: GitEntry["index"], worktree: GitEntry["worktree"], original: string | null = null): GitEntry => ({
@@ -30,10 +30,5 @@ describe("groupChanges", () => {
       ["clash.ts", "conflicted"],
       ["gone.ts", "deleted"],
     ]);
-  });
-
-  it("unstages a rename together with the path it came from", () => {
-    const { staged } = groupChanges([entry("src/new.ts", "renamed", null, "src/old.ts"), entry("a.ts", "modified", null)]);
-    expect(unstagePaths(staged)).toEqual(["src/new.ts", "src/old.ts", "a.ts"]);
   });
 });
