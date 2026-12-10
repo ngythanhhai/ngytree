@@ -12,6 +12,10 @@ export interface ChatSummary extends ChatRef {
   title: string;
   /** Last write, in milliseconds since the Unix epoch. */
   updatedAt: number;
+  /** Where in the repo it ran when not at the root: a subfolder, or a worktree name then a subfolder. */
+  place?: string;
+  /** It ran in another worktree of the repo. */
+  worktree: boolean;
 }
 
 export type EntryKind = "user" | "shell" | "assistant" | "tool";

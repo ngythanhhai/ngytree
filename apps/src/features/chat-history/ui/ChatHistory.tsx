@@ -1,8 +1,8 @@
 import { useMemo, useState } from "react";
-import { ChevronRightIcon } from "lucide-react";
+import { ChevronRightIcon, GitBranchIcon } from "lucide-react";
 import { ChatTimeline, chatKey, useChatHidden, useChats, type ChatSummary } from "@/entities/chat";
 import { cn, relativeTime } from "@/shared/lib";
-import { ErrorBoundary } from "@/shared/ui";
+import { Collapse, ErrorBoundary } from "@/shared/ui";
 import { useChatHistory } from "../model/useChatHistory";
 
 function HistoryRow({ chat, expanded, onToggle }: { chat: ChatSummary; expanded: boolean; onToggle: () => void }) {
@@ -23,14 +23,23 @@ function HistoryRow({ chat, expanded, onToggle }: { chat: ChatSummary; expanded:
       >
         <span aria-hidden className="size-2 shrink-0 rounded-full border border-dim" />
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+        {chat.place && (
+          <span
+            title={chat.worktree ? `Worktree ${chat.place}` : `In ${chat.place}`}
+            className="flex max-w-[40%] min-w-0 shrink items-center gap-1 font-mono text-[10.5px] text-dim"
+          >
+            {chat.worktree && <GitBranchIcon className="size-3 shrink-0" />}
+            <span className="truncate">{chat.place}</span>
+          </span>
+        )}
         <span className="shrink-0 text-[11px] text-dim tabular-nums">{relativeTime(chat.updatedAt)}</span>
-        <ChevronRightIcon className={cn("size-3.5 shrink-0 text-dim transition-transform", expanded && "rotate-90")} />
+        <ChevronRightIcon className={cn("size-3.5 shrink-0 text-dim transition-transform duration-200", expanded && "rotate-90")} />
       </button>
-      {expanded && (
+      <Collapse open={expanded}>
         <ErrorBoundary area="History timeline">
           <ChatTimeline chat={chat} />
         </ErrorBoundary>
-      )}
+      </Collapse>
     </li>
   );
 }
@@ -50,7 +59,7 @@ export function ChatHistory({ cwd }: { cwd: string }) {
   }, [items, links]);
 
   return (
-    <section className={cn("flex min-h-0 shrink-0 flex-col border-t", open && "max-h-[55%]")}>
+    <section className="flex max-h-[55%] min-h-0 shrink-0 flex-col border-t">
       <button
         type="button"
         aria-expanded={open}
@@ -60,16 +69,16 @@ export function ChatHistory({ cwd }: { cwd: string }) {
           open && "border-b",
         )}
       >
-        <ChevronRightIcon className={cn("size-3.5 text-dim transition-transform", open && "rotate-90")} />
+        <ChevronRightIcon className={cn("size-3.5 text-dim transition-transform duration-200", open && "rotate-90")} />
         <span className="font-medium">History</span>
         {open && items && <span className="ml-auto text-[11px] text-dim tabular-nums">{past.length}</span>}
       </button>
-      {open && (
+      <Collapse open={open} className="min-h-0" innerClassName="flex flex-col">
         <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
           {items === null ? (
             <li className="px-2 py-1 text-[11.5px] text-dim">Loading…</li>
           ) : past.length === 0 ? (
-            <li className="px-2 py-1 text-[11.5px] text-dim">No earlier Claude Code chats in this folder</li>
+            <li className="px-2 py-1 text-[11.5px] text-dim">No earlier Claude Code chats in this repo</li>
           ) : (
             past.map((c) => {
               const key = chatKey(c);
@@ -84,7 +93,7 @@ export function ChatHistory({ cwd }: { cwd: string }) {
             })
           )}
         </ul>
-      )}
+      </Collapse>
     </section>
   );
 }

@@ -2,7 +2,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
-use ngytree_core::chat::{ChatLink, ChatSummary, ChatTranscript, ClaudeStore};
+use ngytree_core::chat::{ChatLink, ChatRoot, ChatSummary, ChatTranscript, ClaudeStore};
 use ngytree_core::encoding::{ENCODINGS, EncodingInfo, FileContent};
 use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind};
 use ngytree_core::git::{self, GitStatus};
@@ -198,9 +198,29 @@ pub async fn chat_links(sessions: Sessions<'_>) -> Result<Vec<ChatLink>> {
     blocking(move || Ok(claude().map_or_else(|_| Vec::new(), |store| store.links(&shells)))).await
 }
 
+/// Past chats of the repo at `root`: its subfolders and its other worktrees included.
 #[tauri::command]
-pub async fn chat_list(cwd: String) -> Result<Vec<ChatSummary>> {
-    blocking(move || claude()?.list(&cwd, HISTORY_LIMIT)).await
+pub async fn chat_list(root: String) -> Result<Vec<ChatSummary>> {
+    blocking(move || {
+        let mut roots = vec![ChatRoot {
+            path: root.clone(),
+            worktree: None,
+        }];
+        match git::worktrees(&PathBuf::from(&root)) {
+            Ok(found) => roots.extend(
+                found
+                    .into_iter()
+                    .filter(|p| p.as_path() != std::path::Path::new(&root))
+                    .map(|p| ChatRoot {
+                        worktree: p.file_name().map(|n| n.to_string_lossy().into_owned()),
+                        path: p.to_string_lossy().into_owned(),
+                    }),
+            ),
+            Err(e) => log::warn!(target: "ngytree::chat", "No worktrees for {root}: {e}"),
+        }
+        claude()?.list(&roots, HISTORY_LIMIT)
+    })
+    .await
 }
 
 /// `None` when the transcript still has `known_size` bytes.

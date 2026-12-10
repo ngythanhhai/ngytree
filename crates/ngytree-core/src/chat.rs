@@ -46,6 +46,20 @@ pub struct ChatSummary {
     pub title: String,
     /// Last write to the transcript, in milliseconds since the Unix epoch.
     pub updated_at: u64,
+    /// Where in the repo the chat ran, when not at its root: a subfolder such
+    /// as `apps`, or a worktree's folder name, then any subfolder inside it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub place: Option<String>,
+    /// The chat ran in another worktree of the repo.
+    pub worktree: bool,
+}
+
+/// A folder whose chats belong to a repo: the repo itself or one of its worktrees.
+#[derive(Debug, Clone)]
+pub struct ChatRoot {
+    pub path: String,
+    /// Shown for chats under it; `None` for the repo itself.
+    pub worktree: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -144,15 +158,43 @@ impl ClaudeStore {
             })
     }
 
-    /// Conversations started in `cwd`, most recently written first. Transcripts
-    /// that cannot be read, or hold no conversation, are left out.
-    pub fn list(&self, cwd: &str, limit: usize) -> Result<Vec<ChatSummary>> {
-        let Some(dir) = self.project_dir(cwd) else {
+    /// Conversations started in any of `roots` or a folder below one, most
+    /// recently written first. Transcripts that cannot be read, or hold no
+    /// conversation, are left out.
+    pub fn list(&self, roots: &[ChatRoot], limit: usize) -> Result<Vec<ChatSummary>> {
+        let projects = self.root.join("projects");
+        let Ok(dirs) = fs::read_dir(&projects) else {
             return Ok(Vec::new());
         };
-        let mut files: Vec<(PathBuf, String, u64, u64)> = fs::read_dir(&dir)
-            .map_err(|e| NgyError::from_io(&dir, &e))?
+        // Folder names are lossy (`/a/b-c` and `/a/b/c` look alike), so a name
+        // only picks candidates; the cwd inside each transcript decides.
+        let prefixes: Vec<String> = roots.iter().map(|r| encode_cwd(&r.path)).collect();
+        let mut candidates: Vec<PathBuf> = dirs
             .flatten()
+            .map(|e| e.path())
+            .filter(|p| {
+                p.file_name().and_then(|n| n.to_str()).is_some_and(|name| {
+                    prefixes.iter().any(|pre| {
+                        name == pre
+                            || name
+                                .strip_prefix(pre.as_str())
+                                .is_some_and(|r| r.starts_with('-'))
+                    })
+                })
+            })
+            .collect();
+        for root in roots {
+            if let Some(dir) = self.project_dir(&root.path)
+                && !candidates.contains(&dir)
+            {
+                candidates.push(dir);
+            }
+        }
+
+        let mut files: Vec<(PathBuf, String, u64, u64)> = candidates
+            .iter()
+            .filter_map(|dir| fs::read_dir(dir).ok())
+            .flat_map(|entries| entries.flatten())
             .filter_map(|e| {
                 let path = e.path();
                 let id = path
@@ -176,22 +218,51 @@ impl ClaudeStore {
             })
             .collect();
         files.sort_by_key(|f| std::cmp::Reverse(f.2));
+        let mut seen = HashSet::new();
         Ok(files
             .into_iter()
+            .filter(|f| seen.insert(f.1.clone()))
             .filter_map(|(path, id, updated_at, size)| {
-                let title = cached_title(&path, size)?;
+                let meta = cached_meta(&path, size)?;
+                let cwd = meta.cwd?;
+                let (root, rest) = locate(roots, &cwd)?;
+                let place = match (&root.worktree, rest) {
+                    (None, "") => None,
+                    (None, sub) => Some(sub.to_string()),
+                    (Some(name), "") => Some(name.clone()),
+                    (Some(name), sub) => Some(format!("{name}/{sub}")),
+                };
                 Some(ChatSummary {
                     chat: ChatRef {
                         provider: Provider::Claude,
                         id,
-                        cwd: cwd.to_string(),
+                        cwd,
                     },
-                    title,
+                    title: meta.title,
                     updated_at,
+                    place,
+                    worktree: root.worktree.is_some(),
                 })
             })
             .take(limit)
             .collect())
+    }
+
+    /// The transcript file of chat `id`, looked up first where `cwd` puts it.
+    fn find_transcript(&self, cwd: &str, id: &str) -> Option<PathBuf> {
+        let name = format!("{id}.jsonl");
+        if let Some(path) = self
+            .project_dir(cwd)
+            .map(|d| d.join(&name))
+            .filter(|p| p.is_file())
+        {
+            return Some(path);
+        }
+        fs::read_dir(self.root.join("projects"))
+            .ok()?
+            .flatten()
+            .map(|e| e.path().join(&name))
+            .find(|p| p.is_file())
     }
 
     /// Reads a conversation. Returns `None` when its size still equals `known_size`.
@@ -205,9 +276,7 @@ impl ClaudeStore {
             return Err(NgyError::InvalidInput(format!("Bad chat id {id}")));
         }
         let path = self
-            .project_dir(cwd)
-            .map(|d| d.join(format!("{id}.jsonl")))
-            .filter(|p| p.is_file())
+            .find_transcript(cwd, id)
             .ok_or_else(|| NgyError::NotFound(format!("No transcript for chat {id}")))?;
         let size = fs::metadata(&path)
             .map_err(|e| NgyError::from_io(&path, &e))?
@@ -215,9 +284,18 @@ impl ClaudeStore {
         if known_size == Some(size) {
             return Ok(None);
         }
-        let parsed = read_transcript(&path).ok_or_else(|| {
+        let mut parsed = read_transcript(&path).ok_or_else(|| {
             NgyError::Unsupported(format!("Chat {id} could not be read; see the log"))
         })?;
+        let base = parsed.cwd.clone().unwrap_or_else(|| cwd.to_string());
+        let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+        for e in parsed
+            .entries
+            .iter_mut()
+            .filter(|e| e.kind == EntryKind::Tool)
+        {
+            e.text = relative_path(&e.text, &base, home.as_deref());
+        }
         Ok(Some(ChatTranscript {
             size,
             title: parsed.title,
@@ -353,27 +431,83 @@ fn read_transcript(path: &Path) -> Option<Parsed> {
         .ok()
 }
 
-/// Titles keyed by transcript path and size, so a list does not re-read
-/// unchanged files. `None` marks a transcript that is hidden.
-type TitleCache = HashMap<PathBuf, (u64, Option<String>)>;
-static TITLES: Mutex<Option<TitleCache>> = Mutex::new(None);
+/// The root a folder belongs to, most specific first, and the folder's path below it.
+fn locate<'a, 'b>(roots: &'a [ChatRoot], cwd: &'b str) -> Option<(&'a ChatRoot, &'b str)> {
+    roots
+        .iter()
+        .filter_map(|r| {
+            let root = r.path.trim_end_matches('/');
+            let rest = cwd.strip_prefix(root)?;
+            if rest.is_empty() {
+                Some((r, ""))
+            } else {
+                rest.strip_prefix('/').map(|sub| (r, sub))
+            }
+        })
+        .min_by_key(|(_, rest)| rest.len())
+}
 
-fn cached_title(path: &Path, size: u64) -> Option<String> {
-    if let Ok(cache) = TITLES.lock()
-        && let Some((cached_size, title)) = cache.as_ref().and_then(|c| c.get(path))
+/// Shows an absolute path relative to `base`, or under `~`, when it is inside one.
+fn relative_path(text: &str, base: &str, home: Option<&str>) -> String {
+    let inside = |root: &str| {
+        let root = root.trim_end_matches('/');
+        if root.is_empty() {
+            return None;
+        }
+        let rest = text.strip_prefix(root)?;
+        if rest.is_empty() {
+            Some("")
+        } else {
+            rest.strip_prefix('/')
+        }
+    };
+    if let Some(rest) = inside(base) {
+        return if rest.is_empty() {
+            ".".into()
+        } else {
+            rest.into()
+        };
+    }
+    if let Some(rest) = home.and_then(inside) {
+        return if rest.is_empty() {
+            "~".into()
+        } else {
+            format!("~/{rest}")
+        };
+    }
+    text.to_string()
+}
+
+#[derive(Clone)]
+struct Meta {
+    title: String,
+    cwd: Option<String>,
+}
+
+/// Title and folder keyed by transcript path and size, so a list does not
+/// re-read unchanged files. `None` marks a transcript that is hidden.
+type MetaCache = HashMap<PathBuf, (u64, Option<Meta>)>;
+static METAS: Mutex<Option<MetaCache>> = Mutex::new(None);
+
+fn cached_meta(path: &Path, size: u64) -> Option<Meta> {
+    if let Ok(cache) = METAS.lock()
+        && let Some((cached_size, meta)) = cache.as_ref().and_then(|c| c.get(path))
         && *cached_size == size
     {
-        return title.clone();
+        return meta.clone();
     }
-    let title = read_transcript(path)
+    let meta = read_transcript(path)
         .filter(|p| !p.entries.is_empty())
-        .map(|p| p.title);
-    if let Ok(mut cache) = TITLES.lock() {
+        .map(|p| Meta {
+            title: p.title,
+            cwd: p.cwd,
+        });
+    if let Ok(mut cache) = METAS.lock() {
         cache
             .get_or_insert_with(HashMap::new)
-            .insert(path.to_path_buf(), (size, title.clone()));
+            .insert(path.to_path_buf(), (size, meta.clone()));
     }
-    title
+    meta
 }
 
 fn shorten(text: &str, max: usize) -> String {
@@ -391,6 +525,8 @@ fn first_line(text: &str) -> &str {
 struct Parsed {
     title: String,
     entries: Vec<ChatEntry>,
+    /// The folder the agent started in: the first `cwd` a record names.
+    cwd: Option<String>,
 }
 
 type Shape<T> = std::result::Result<T, String>;
@@ -404,6 +540,7 @@ fn parse_transcript(text: &str) -> Shape<Parsed> {
     };
     let mut entries = Vec::new();
     let mut ai_title = None;
+    let mut cwd = None;
     for (index, line) in complete.lines().enumerate() {
         if line.trim().is_empty() {
             continue;
@@ -416,6 +553,9 @@ fn parse_transcript(text: &str) -> Shape<Parsed> {
         }
         if v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             continue;
+        }
+        if cwd.is_none() {
+            cwd = v.get("cwd").and_then(Value::as_str).map(str::to_string);
         }
         let id = v.get("uuid").and_then(Value::as_str).unwrap_or_default();
         match v.get("type").and_then(Value::as_str) {
@@ -439,7 +579,11 @@ fn parse_transcript(text: &str) -> Shape<Parsed> {
                 .map(|e| first_line(&e.text).to_string())
         })
         .map_or_else(|| "Untitled".to_string(), |t| shorten(&t, TITLE_CHARS));
-    Ok(Parsed { title, entries })
+    Ok(Parsed {
+        title,
+        entries,
+        cwd,
+    })
 }
 
 fn timestamp(v: &Value) -> Option<String> {
@@ -656,7 +800,7 @@ mod tests {
     fn sample() -> String {
         [
             line(serde_json::json!({"type": "mode", "mode": "x"})),
-            line(serde_json::json!({"type": "user", "uuid": "u1", "timestamp": "2026-12-10T01:00:00Z",
+            line(serde_json::json!({"type": "user", "uuid": "u1", "timestamp": "2026-12-10T01:00:00Z", "cwd": CWD,
                 "message": {"role": "user", "content": "Fix the login bug<system-reminder>ignore me</system-reminder>"}})),
             line(serde_json::json!({"type": "assistant", "uuid": "a1",
                 "message": {"role": "assistant", "content": [{"type": "thinking", "thinking": "hm"}]}})),
@@ -771,7 +915,11 @@ mod tests {
     fn lists_and_reads_transcripts_and_hides_broken_ones() {
         let root = tempfile::tempdir().unwrap();
         let store = ClaudeStore::new(root.path().to_path_buf());
-        assert!(store.list(CWD, 10).unwrap().is_empty());
+        let roots = [ChatRoot {
+            path: CWD.into(),
+            worktree: None,
+        }];
+        assert!(store.list(&roots, 10).unwrap().is_empty());
 
         let dir = root.path().join("projects").join(encode_cwd(CWD));
         fs::create_dir_all(&dir).unwrap();
@@ -786,10 +934,11 @@ mod tests {
         fs::write(dir.join("empty.jsonl"), "{\"type\":\"mode\"}\n").unwrap();
         fs::write(dir.join("notes.txt"), "x").unwrap();
 
-        let list = store.list(CWD, 10).unwrap();
+        let list = store.list(&roots, 10).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].chat.id, id);
         assert_eq!(list[0].title, "Fix login");
+        assert_eq!(list[0].place, None);
 
         let first = store.read(CWD, id, None).unwrap().unwrap();
         assert_eq!(first.entries.len(), 6);
@@ -806,6 +955,87 @@ mod tests {
             store.read(CWD, "00000000-0000-0000-0000-000000000000", None),
             Err(NgyError::NotFound(_))
         ));
+    }
+
+    /// A transcript started in `cwd`, stored where Claude Code would put it.
+    fn write_chat(root: &Path, cwd: &str, id: &str) {
+        let dir = root.join("projects").join(encode_cwd(cwd));
+        fs::create_dir_all(&dir).unwrap();
+        let text = line(serde_json::json!({"type": "user", "uuid": "u", "cwd": cwd,
+            "message": {"role": "user", "content": format!("hello from {cwd}")}}));
+        fs::write(dir.join(format!("{id}.jsonl")), text).unwrap();
+    }
+
+    #[test]
+    fn lists_chats_of_subfolders_and_worktrees_but_not_look_alike_folders() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ClaudeStore::new(root.path().to_path_buf());
+        write_chat(root.path(), "/w/app", "a-1");
+        write_chat(root.path(), "/w/app/web/src", "a-2");
+        write_chat(root.path(), "/w/app-wt", "a-3");
+        write_chat(root.path(), "/w/app-wt/api", "a-4");
+        // `/w/app-old` encodes like a subfolder of `/w/app` but is not one.
+        write_chat(root.path(), "/w/app-old", "a-5");
+        let roots = [
+            ChatRoot {
+                path: "/w/app".into(),
+                worktree: None,
+            },
+            ChatRoot {
+                path: "/w/app-wt".into(),
+                worktree: Some("app-wt".into()),
+            },
+        ];
+        let mut got: Vec<(String, Option<String>, bool, String)> = store
+            .list(&roots, 10)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.chat.id, c.place, c.worktree, c.chat.cwd))
+            .collect();
+        got.sort();
+        assert_eq!(
+            got,
+            vec![
+                ("a-1".into(), None, false, "/w/app".into()),
+                (
+                    "a-2".into(),
+                    Some("web/src".into()),
+                    false,
+                    "/w/app/web/src".into()
+                ),
+                (
+                    "a-3".into(),
+                    Some("app-wt".into()),
+                    true,
+                    "/w/app-wt".into()
+                ),
+                (
+                    "a-4".into(),
+                    Some("app-wt/api".into()),
+                    true,
+                    "/w/app-wt/api".into()
+                ),
+            ]
+        );
+        // A chat is found even when asked for with another folder.
+        assert!(store.read("/elsewhere", "a-2", None).unwrap().is_some());
+    }
+
+    #[test]
+    fn shows_tool_paths_relative_to_the_chat_or_home() {
+        let home = Some("/Users/me");
+        assert_eq!(relative_path("/w/app/src/a.ts", "/w/app", home), "src/a.ts");
+        assert_eq!(relative_path("/w/app", "/w/app/", home), ".");
+        assert_eq!(
+            relative_path("/w/apple/a.ts", "/w/app", home),
+            "/w/apple/a.ts"
+        );
+        assert_eq!(
+            relative_path("/Users/me/.claude/x.md", "/w/app", home),
+            "~/.claude/x.md"
+        );
+        assert_eq!(relative_path("git status", "/w/app", home), "git status");
+        assert_eq!(relative_path("/a", "", None), "/a");
     }
 
     #[test]

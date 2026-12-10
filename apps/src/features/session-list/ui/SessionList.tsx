@@ -4,7 +4,7 @@ import { ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
 import { closeSession, sessionName, startSession, useSessions, type Session } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { cn } from "@/shared/lib";
-import { ErrorBoundary } from "@/shared/ui";
+import { Collapse, ErrorBoundary } from "@/shared/ui";
 
 function Dot({ session }: { session: Session }) {
   if (session.status === "exited") {
@@ -78,7 +78,7 @@ function SessionRow({
             }}
             className="grid size-5 shrink-0 place-items-center rounded text-dim outline-none hover:bg-background hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           >
-            <ChevronRightIcon className={cn("size-3.5 transition-transform", expanded && "rotate-90")} />
+            <ChevronRightIcon className={cn("size-3.5 transition-transform duration-200", expanded && "rotate-90")} />
           </button>
         )}
         <button
@@ -94,10 +94,12 @@ function SessionRow({
           <XIcon className="size-3.5" />
         </button>
       </div>
-      {hasChat && expanded && (
-        <ErrorBoundary key={chat.id} area="Session chat timeline">
-          <ChatTimeline chat={chat} />
-        </ErrorBoundary>
+      {hasChat && (
+        <Collapse open={expanded}>
+          <ErrorBoundary key={chat.id} area="Session chat timeline">
+            <ChatTimeline chat={chat} />
+          </ErrorBoundary>
+        </Collapse>
       )}
     </li>
   );

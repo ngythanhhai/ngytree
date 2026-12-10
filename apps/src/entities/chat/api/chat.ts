@@ -3,7 +3,8 @@ import type { ChatLink, ChatSummary, ChatTranscript } from "../model/types";
 
 export const chatLinks = () => call<ChatLink[]>("chat_links");
 
-export const chatList = (cwd: string) => call<ChatSummary[]>("chat_list", { cwd });
+/** Past chats of the repo at `root`, its subfolders and other worktrees included. */
+export const chatList = (root: string) => call<ChatSummary[]>("chat_list", { root });
 
 /** Resolves to `null` when the transcript is still `knownSize` bytes long. */
 export const chatRead = (cwd: string, id: string, knownSize: number | null) =>

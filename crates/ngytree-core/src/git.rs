@@ -4,7 +4,7 @@ use crate::encoding::{self, FileContent};
 use crate::fs as ngyfs;
 use ngytree_shared::{NgyError, Result};
 use serde::Serialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
 #[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
@@ -95,6 +95,28 @@ pub fn status(root: &Path) -> Result<GitStatus> {
         return Err(NgyError::Git(stderr_of(&out)));
     }
     Ok(parse_status(&String::from_utf8_lossy(&out.stdout), &prefix))
+}
+
+/// Folders of every worktree of the repo containing `root`, the main one
+/// first. Empty outside a repo.
+pub fn worktrees(root: &Path) -> Result<Vec<PathBuf>> {
+    let out = git(root, &["worktree", "list", "--porcelain"])?;
+    if !out.status.success() {
+        let err = stderr_of(&out);
+        if err.contains("not a git repository") {
+            return Ok(Vec::new());
+        }
+        return Err(NgyError::Git(err));
+    }
+    Ok(parse_worktrees(&String::from_utf8_lossy(&out.stdout)))
+}
+
+pub fn parse_worktrees(stdout: &str) -> Vec<PathBuf> {
+    stdout
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(PathBuf::from)
+        .collect()
 }
 
 fn kind_from_xy(x: char, y: char) -> ChangeKind {
@@ -300,6 +322,35 @@ u UU N... 100644 100644 100644 100644 a b c conflict.txt\0\
             .unwrap()
             .success();
         assert!(ok, "git {args:?} failed");
+    }
+
+    #[test]
+    fn lists_worktrees_main_first() {
+        let out = "worktree /a/main\nHEAD 1\nbranch refs/heads/develop\n\nworktree /a/wt one\nHEAD 2\ndetached\n\n";
+        assert_eq!(
+            parse_worktrees(out),
+            vec![PathBuf::from("/a/main"), PathBuf::from("/a/wt one")]
+        );
+
+        let d = tempdir().unwrap();
+        assert!(worktrees(d.path()).unwrap().is_empty());
+        let repo = d.path().join("repo");
+        fs::create_dir(&repo).unwrap();
+        run(&repo, &["init", "-q", "-b", "main"]);
+        run(&repo, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        run(&repo, &["worktree", "add", "-q", "../wt", "-b", "wt"]);
+        let found: Vec<PathBuf> = worktrees(&repo)
+            .unwrap()
+            .iter()
+            .map(|p| p.canonicalize().unwrap())
+            .collect();
+        assert_eq!(
+            found,
+            vec![
+                repo.canonicalize().unwrap(),
+                d.path().join("wt").canonicalize().unwrap()
+            ]
+        );
     }
 
     #[test]
