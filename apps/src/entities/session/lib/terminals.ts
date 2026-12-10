@@ -16,7 +16,13 @@ export interface TerminalEntry {
 
 const entries = new Map<number, TerminalEntry>();
 /** Output that arrived before its terminal existed (the shell prints right after spawn). */
-const pending = new Map<number, Uint8Array[]>();
+const pending = new Map<number, { chunks: Uint8Array[]; bytes: number }>();
+/**
+ * Output waiting for a terminal is capped: a session nobody creates a terminal
+ * for (one left over from before a reload, say) must not grow memory forever.
+ */
+const MAX_PENDING_BYTES = 1024 * 1024;
+/** Sessions closed in the UI whose process has not reported its exit yet. */
 const closed = new Set<number>();
 
 /** Terminal colours: the background follows the chosen palette, the ANSI colours stay. */
@@ -98,11 +104,16 @@ export function createTerminal(id: number): TerminalEntry {
     return false;
   });
   term.onResize(({ cols, rows }) => void sessionResize(id, cols, rows).catch(() => {}));
-  term.onTitleChange((title) => useSessions.getState().patch(id, { title: title.trim() || null }));
+  term.onTitleChange((raw) => {
+    // Agents rewrite the title often (spinners); only a real change re-renders.
+    const title = raw.trim() || null;
+    const { sessions, patch } = useSessions.getState();
+    if (sessions.find((s) => s.id === id)?.title !== title) patch(id, { title });
+  })
 
   const entry: TerminalEntry = { term, fit, host: null };
   entries.set(id, entry);
-  for (const chunk of pending.get(id) ?? []) term.write(chunk);
+  for (const chunk of pending.get(id)?.chunks ?? []) term.write(chunk);
   pending.delete(id);
   return entry;
 }
@@ -124,7 +135,19 @@ export function writeOutput(id: number, base64: string) {
     entry.term.write(bytes);
     return;
   }
-  const queue = pending.get(id) ?? [];
-  queue.push(bytes);
+  const queue = pending.get(id) ?? { chunks: [], bytes: 0 };
+  queue.chunks.push(bytes);
+  queue.bytes += bytes.length;
+  // Keep the newest output: drop the oldest chunks over the cap.
+  while (queue.bytes > MAX_PENDING_BYTES && queue.chunks.length > 1) queue.bytes -= queue.chunks.shift()!.length;
   pending.set(id, queue);
+}
+
+/**
+ * Called when a session's process is gone. Returns true when the UI had already
+ * closed it, so its exit needs no handling.
+ */
+export function forgetEnded(id: number): boolean {
+  pending.delete(id);
+  return closed.delete(id);
 }

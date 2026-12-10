@@ -155,4 +155,6 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 
 Events: `session-output` `{ id, data }` (`data` is base64 of raw bytes) and `session-exit` `{ id, code }`.
 
+When the page loads or reloads, the backend ends every session: a reloaded page no longer knows them, so nothing could show their output or close them.
+
 Text encoding: `encoding_rs` decodes and encodes. Detection order is BOM, valid UTF-8, then `chardetng`. A file with invalid bytes for its encoding is reported `lossy` and must be opened read-only.

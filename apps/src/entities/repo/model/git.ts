@@ -37,6 +37,9 @@ export async function refreshGit(root: string): Promise<void> {
   inflight.add(root);
   try {
     const next = await gitStatus(root);
+    const { status, errors } = useGit.getState();
+    // Polling mostly finds nothing new: keep the old object so nothing re-renders.
+    if (errors[root] === undefined && status[root] && JSON.stringify(status[root]) === JSON.stringify(next)) return;
     useGit.setState((s) => ({
       status: { ...s.status, [root]: next },
       errors: { ...s.errors, [root]: undefined },
