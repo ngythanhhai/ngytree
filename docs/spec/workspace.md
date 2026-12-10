@@ -44,6 +44,7 @@ A window holds several repos. Each repo has its own file tree and its own termin
 | `⌘⇧[` / `⌘⇧]` | Previous / next repo |
 | `⌘S` | Save (in the editor) |
 | `⌘F` / `⌥⌘F` | Find / find and replace (Monaco, regex supported) |
+| `⇧↩` / `⌥↩` | New line in the terminal without submitting (sends ESC + CR, which Claude Code reads as a line break) |
 
 On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` keys still reach the shell.
 

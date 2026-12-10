@@ -42,6 +42,20 @@ export const TERMINAL_THEME = {
   brightWhite: "#f4f6f9",
 };
 
+/** ESC + CR: what a terminal with Option as Meta sends for Option+Enter. */
+export const NEWLINE_SEQUENCE = "\x1b\r";
+
+/**
+ * Bytes to send instead of xterm's own for a key, or null to let xterm handle it.
+ * xterm sends a plain CR for Shift+Enter and Option+Enter, so Claude Code (and
+ * similar prompts) would submit. They read ESC + CR as "new line" instead; zsh
+ * inserts a line break into the command being typed.
+ */
+export function keySequence(e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey" | "isComposing">): string | null {
+  if (e.key !== "Enter" || e.isComposing || e.metaKey || e.ctrlKey) return null;
+  return e.shiftKey || e.altKey ? NEWLINE_SEQUENCE : null;
+}
+
 export function createTerminal(id: number): TerminalEntry {
   const term = new Terminal({
     fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
@@ -56,6 +70,14 @@ export function createTerminal(id: number): TerminalEntry {
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_e, uri) => void openUrl(uri)));
   term.onData((data) => void sessionWrite(id, data).catch(() => {}));
+  term.attachCustomKeyEventHandler((e) => {
+    const sequence = keySequence(e);
+    if (sequence === null) return true;
+    if (e.type === "keydown") void sessionWrite(id, sequence).catch(() => {});
+    // Swallow keypress and keyup too, or xterm sends its own Enter after ours.
+    e.preventDefault();
+    return false;
+  });
   term.onResize(({ cols, rows }) => void sessionResize(id, cols, rows).catch(() => {}));
   term.onTitleChange((title) => useSessions.getState().patch(id, { title: title.trim() || null }));
 
