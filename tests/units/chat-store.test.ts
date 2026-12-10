@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe("refreshTranscript", () => {
   it("loads, then only re-reads when the size changed", async () => {
-    read.mockResolvedValueOnce({ size: 10, title: "T", entries: [entry] });
+    read.mockResolvedValueOnce({ size: 10, title: "T", from: 0, entries: [entry] });
     await refreshTranscript(chat);
     expect(useChats.getState().transcripts["claude:abc"]).toEqual({ status: "ready", size: 10, title: "T", entries: [entry] });
 
@@ -45,6 +45,31 @@ describe("refreshTranscript", () => {
     await refreshTranscript(chat);
     expect(read).toHaveBeenLastCalledWith("/work", "abc", 10);
     expect(useChats.getState().transcripts["claude:abc"]).toMatchObject({ size: 10 });
+  });
+
+  it("adds the entries a longer transcript sends after the ones it has", async () => {
+    const reply = { id: "a1", kind: "assistant" as const, text: "hello" };
+    read.mockResolvedValueOnce({ size: 10, title: "T", from: 0, entries: [entry] });
+    await refreshTranscript(chat);
+    read.mockResolvedValueOnce({ size: 20, title: "T2", from: 1, entries: [reply] });
+    await refreshTranscript(chat);
+    expect(read).toHaveBeenLastCalledWith("/work", "abc", 10);
+    expect(useChats.getState().transcripts["claude:abc"]).toEqual({
+      status: "ready",
+      size: 20,
+      title: "T2",
+      entries: [entry, reply],
+    });
+  });
+
+  it("reads it all again when the added entries do not line up with what it has", async () => {
+    read.mockResolvedValueOnce({ size: 10, title: "T", from: 0, entries: [entry] });
+    await refreshTranscript(chat);
+    read.mockResolvedValueOnce({ size: 30, title: "T", from: 5, entries: [entry] });
+    read.mockResolvedValueOnce({ size: 30, title: "T", from: 0, entries: [entry, entry] });
+    await refreshTranscript(chat);
+    expect(read).toHaveBeenLastCalledWith("/work", "abc", null);
+    expect(useChats.getState().transcripts["claude:abc"]).toMatchObject({ size: 30, entries: [entry, entry] });
   });
 
   it("shows an empty chat while the transcript file does not exist yet", async () => {
@@ -99,7 +124,7 @@ describe("subagents", () => {
   });
 
   it("reads a subagent's transcript under its own key", async () => {
-    readAgent.mockResolvedValue({ size: 5, title: "Find the store", entries: [entry] });
+    readAgent.mockResolvedValue({ size: 5, title: "Find the store", from: 0, entries: [entry] });
     await refreshTranscript(chat, "a1");
     expect(readAgent).toHaveBeenCalledWith("/work", "abc", "a1", null);
     expect(read).not.toHaveBeenCalled();
