@@ -15,6 +15,14 @@ export interface TextFile {
   /** Some bytes were invalid for the encoding. Saving would corrupt the file. */
   lossy: boolean;
   size: number;
+  /** When the file was last modified, in milliseconds since the Unix epoch. */
+  modified?: number;
+}
+
+/** Size and modification time of a file: equal stamps mean it very likely did not change. */
+export interface FileStamp {
+  size: number;
+  modified: number;
 }
 
 export type FileContent =

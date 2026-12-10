@@ -54,6 +54,10 @@ pub struct TextFile {
     /// Saving such text would corrupt the file, so callers must treat it as read-only.
     pub lossy: bool,
     pub size: u64,
+    /// Last modification of the file the text was read from, in milliseconds
+    /// since the Unix epoch. Absent for text that does not come from a file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub modified: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -133,6 +137,7 @@ pub fn decode(bytes: &[u8], requested: Option<&str>) -> Result<FileContent> {
         detected,
         lossy,
         size,
+        modified: None,
     }))
 }
 

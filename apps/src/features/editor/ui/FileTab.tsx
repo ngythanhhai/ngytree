@@ -14,7 +14,16 @@ import {
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
-import { getDeletedModel, getModel, loadDocument, loadHead, refreshDocument, saveDocument } from "../model/documents";
+import {
+  getDeletedModel,
+  getModel,
+  keepMine,
+  loadDocument,
+  loadHead,
+  refreshAllDocuments,
+  refreshDocument,
+  saveDocument,
+} from "../model/documents";
 import { EncodingSelect } from "./EncodingSelect";
 import { MonacoSurface, type SurfaceHandle } from "./MonacoSurface";
 
@@ -28,6 +37,9 @@ function Message({ title, children }: { title: string; children?: React.ReactNod
     </div>
   );
 }
+
+/** How often the file on screen is checked for changes made on disk, such as by an agent. */
+const DISK_CHECK_MS = 3000;
 
 const formatSize = (bytes?: number) =>
   bytes === undefined ? "" : bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -63,10 +75,11 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   const mode: "diff" | "editor" = requested === "diff" && !deleted && headReady && !original ? "editor" : requested;
   const [pendingEncoding, setPendingEncoding] = useState<string | null>(null);
 
-  // Load the file when it is picked.
+  // Load the file when it is picked. A file that was already open may have
+  // changed on disk while its tab was in the background: check it on showing.
   useEffect(() => {
-    if (path && !deleted) void loadDocument(repo.path, path);
-  }, [path, deleted, repo.path]);
+    if (path && !deleted && visible) void loadDocument(repo.path, path).then(() => refreshDocument(path));
+  }, [path, deleted, repo.path, visible]);
 
   // Fetch the committed version while diffing; refetch when the encoding changes.
   const changeKey = change ? `${change.kind}:${change.staged}` : "";
@@ -82,13 +95,19 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
     };
   }, [path, requested, repo.path, changeKey, meta?.encoding, meta?.status]);
 
-  // Pick up edits made outside the app when the window regains focus.
+  // Pick up edits made outside the app: every open file when the window regains
+  // focus, and the file on screen every few seconds (agents edit while the app has focus).
   useEffect(() => {
-    if (!path || deleted) return;
-    const onFocus = () => void refreshDocument(path);
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [path, deleted]);
+    window.addEventListener("focus", refreshAllDocuments);
+    return () => window.removeEventListener("focus", refreshAllDocuments);
+  }, []);
+  useEffect(() => {
+    if (!path || deleted || !visible) return;
+    const timer = setInterval(() => {
+      if (!document.hidden) void refreshDocument(path);
+    }, DISK_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [path, deleted, visible]);
 
   // Cmd+F, Cmd+Option+F and Cmd+S are Monaco's own, but they only fire inside the editor.
   // Focus the editor when the tab opens so they work straight away.
@@ -175,6 +194,19 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           </Button>
         )}
       </div>
+
+      {meta?.changedOnDisk && !deleted && (
+        <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[0.78125rem] text-modified">
+          <TriangleAlertIcon className="size-4 shrink-0" />
+          <span className="min-w-0 flex-1">{basename(path)} changed on disk while you had unsaved edits.</span>
+          <Button size="xs" variant="outline" onClick={() => void loadDocument(repo.path, path, { encoding: meta.encoding, force: true })}>
+            Discard mine and reload
+          </Button>
+          <Button size="xs" variant="outline" onClick={() => void keepMine(path)} title="The next save overwrites the copy on disk">
+            Keep mine
+          </Button>
+        </div>
+      )}
 
       {meta?.lossy && (
         <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[0.78125rem] text-modified">

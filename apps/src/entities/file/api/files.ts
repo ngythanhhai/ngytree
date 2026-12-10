@@ -1,5 +1,5 @@
 import { call } from "@/shared/api";
-import type { DirEntry, EncodingInfo, EntryKind, FileContent } from "../model/types";
+import type { DirEntry, EncodingInfo, EntryKind, FileContent, FileStamp } from "../model/types";
 
 export const listEncodings = () => call<EncodingInfo[]>("list_encodings");
 
@@ -8,8 +8,21 @@ export const listDir = (root: string, dir: string) => call<DirEntry[]>("list_dir
 export const readFile = (root: string, path: string, encoding?: string) =>
   call<FileContent>("read_file", { root, path, encoding: encoding ?? null });
 
-export const writeFile = (root: string, path: string, text: string, encoding: string, bom: boolean) =>
-  call<void>("write_file", { root, path, text, encoding, bom });
+/**
+ * Writes a file and resolves its new stamp. With `expected`, rejects with a
+ * `conflict` error instead of overwriting a file that changed since it was read.
+ */
+export const writeFile = (
+  root: string,
+  path: string,
+  text: string,
+  encoding: string,
+  bom: boolean,
+  expected: FileStamp | null,
+) => call<FileStamp>("write_file", { root, path, text, encoding, bom, expected });
+
+/** The file's current stamp, or null when it is gone. */
+export const fileStamp = (root: string, path: string) => call<FileStamp | null>("file_stamp", { root, path });
 
 /** Creates a file or folder. `name` may contain "/" to create folders on the way. Resolves the new path. */
 export const createEntry = (root: string, parent: string, name: string, kind: EntryKind) =>

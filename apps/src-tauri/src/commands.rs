@@ -4,7 +4,7 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use ngytree_core::chat::{ChatLink, ChatRoot, ChatSummary, ChatTranscript, ClaudeStore};
 use ngytree_core::encoding::{ENCODINGS, EncodingInfo, FileContent};
-use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind};
+use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind, FileStamp};
 use ngytree_core::git::{self, GitStatus};
 use ngytree_core::session::{SessionEvents, SessionId, SessionManager, SpawnOptions};
 use ngytree_core::{NgyError, Result};
@@ -84,6 +84,8 @@ pub async fn read_file(
     .await
 }
 
+/// `expected` is the stamp the file had when it was read; a different stamp
+/// on disk fails with a `conflict` error instead of overwriting.
 #[tauri::command]
 pub async fn write_file(
     root: String,
@@ -91,7 +93,8 @@ pub async fn write_file(
     text: String,
     encoding: String,
     bom: bool,
-) -> Result<()> {
+    expected: Option<FileStamp>,
+) -> Result<FileStamp> {
     blocking(move || {
         ngyfs::write_file(
             &PathBuf::from(root),
@@ -99,9 +102,15 @@ pub async fn write_file(
             &text,
             &encoding,
             bom,
+            expected,
         )
     })
     .await
+}
+
+#[tauri::command]
+pub async fn file_stamp(root: String, path: String) -> Result<Option<FileStamp>> {
+    blocking(move || ngyfs::stamp(&PathBuf::from(root), &PathBuf::from(path))).await
 }
 
 #[tauri::command]

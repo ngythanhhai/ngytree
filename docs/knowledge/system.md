@@ -130,7 +130,7 @@ ngytree/
 
 ## IPC contract
 
-All commands return `Result<T, NgyError>`. A failure reaches the frontend as `{ kind, message }` with `kind` one of `not_found`, `already_exists`, `invalid_input`, `outside_root`, `unsupported`, `io`, `git`, `session`.
+All commands return `Result<T, NgyError>`. A failure reaches the frontend as `{ kind, message }` with `kind` one of `not_found`, `already_exists`, `invalid_input`, `outside_root`, `unsupported`, `io`, `git`, `session`, `conflict`.
 
 Every filesystem and git command takes the repo `root` and refuses paths that resolve outside it (`..` and symlinks included).
 
@@ -138,15 +138,20 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 |---|---|---|
 | `list_encodings` | none | `{ name, label }[]` |
 | `list_dir` | `root, dir` | `{ name, path, is_dir, is_symlink }[]`, folders first, `.git` hidden |
-| `read_file` | `root, path, encoding?` | `FileContent`: `text`, `binary` or `too_large` |
-| `write_file` | `root, path, text, encoding, bom` | nothing. Fails instead of replacing unmappable characters |
+| `read_file` | `root, path, encoding?` | `FileContent`: `text` (with `size` and `modified`), `binary` or `too_large` |
+| `file_stamp` | `root, path` | `{ size, modified }` (`modified` in ms since the epoch), or `null` when the file is gone |
+| `write_file` | `root, path, text, encoding, bom, expected?` | the new `{ size, modified }`. Fails instead of replacing unmappable characters. With `expected`, fails with `conflict` when the file no longer has that stamp |
 | `create_entry` | `root, parent, name, kind` (`file` or `dir`) | new path. `name` may contain `/`. Never overwrites |
 | `git_status` | `root` | `{ is_repo, branch, detached, upstream, ahead, behind, entries[] }` |
 | `git_head_file` | `root, path, encoding?` | `FileContent` of the file at `HEAD`, or `null` |
-| `session_spawn` | `cwd, cols, rows` | session id (login shell in a PTY) |
+| `session_spawn` | `cwd, cols, rows, agent?` | session id (login shell in a PTY). `agent` is `claude`, `codex` or `agy`: the shell runs it first |
 | `session_write` | `id, data` | nothing |
 | `session_resize` | `id, cols, rows` | nothing |
 | `session_kill` | `id` | nothing |
+| `chat_links` | none | `{ session, chat }[]`: the Claude Code chat running in each session |
+| `chat_list` | `root` | past chats of the repo, its subfolders and its worktrees, newest first |
+| `chat_read` | `cwd, id, known_size?` | the transcript, or `null` when it still has `known_size` bytes |
+| `log_write` | `level, message` | nothing. Writes a line from the webview to the app log |
 
 Events: `session-output` `{ id, data }` (`data` is base64 of raw bytes) and `session-exit` `{ id, code }`.
 

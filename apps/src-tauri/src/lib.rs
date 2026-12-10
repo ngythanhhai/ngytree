@@ -29,6 +29,7 @@ pub fn run() {
             commands::list_dir,
             commands::read_file,
             commands::write_file,
+            commands::file_stamp,
             commands::create_entry,
             commands::git_status,
             commands::git_head_file,

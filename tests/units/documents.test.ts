@@ -37,10 +37,12 @@ vi.mock("@/features/editor/model/monaco", () => ({
 const readFile = vi.fn();
 const readHeadFile = vi.fn();
 const writeFile = vi.fn();
+const fileStamp = vi.fn();
 vi.mock("@/entities/file/api/files", () => ({
   readFile: (...a: unknown[]) => readFile(...a),
   readHeadFile: (...a: unknown[]) => readHeadFile(...a),
   writeFile: (...a: unknown[]) => writeFile(...a),
+  fileStamp: (...a: unknown[]) => fileStamp(...a),
   listEncodings: vi.fn(),
   listDir: vi.fn(),
   createEntry: vi.fn(),
@@ -48,7 +50,16 @@ vi.mock("@/entities/file/api/files", () => ({
 vi.mock("@/entities/repo", () => ({ refreshGit: vi.fn() }));
 
 import { useDocs } from "@/entities/file/model/documents";
-import { getModel, loadDocument, loadHead, onModelRelease, saveDocument } from "@/features/editor/model/documents";
+import {
+  closeDocument,
+  getModel,
+  keepMine,
+  loadDocument,
+  loadHead,
+  onModelRelease,
+  refreshDocument,
+  saveDocument,
+} from "@/features/editor/model/documents";
 
 const text = (t: string, extra: Record<string, unknown> = {}) => ({
   kind: "text",
@@ -58,14 +69,17 @@ const text = (t: string, extra: Record<string, unknown> = {}) => ({
   detected: true,
   lossy: false,
   size: t.length,
+  modified: 1000,
   ...extra,
 });
+const edit = (path: string, v: string) => (getModel(path) as unknown as { edit: (v: string) => void }).edit(v);
 const meta = (path: string) => useDocs.getState().docs[path];
 
 beforeEach(() => {
   readFile.mockReset();
   readHeadFile.mockReset();
   writeFile.mockReset();
+  fileStamp.mockReset();
   useDocs.setState({ docs: {} });
 });
 
@@ -81,12 +95,13 @@ describe("loadDocument", () => {
 
   it("marks the file dirty on edit and clean again after a save", async () => {
     readFile.mockResolvedValue(text("one"));
-    writeFile.mockResolvedValue(undefined);
+    writeFile.mockResolvedValue({ size: 3, modified: 2000 });
     await loadDocument("/r", "/r/d.txt");
-    (getModel("/r/d.txt") as unknown as { edit: (v: string) => void }).edit("two");
+    edit("/r/d.txt", "two");
     expect(meta("/r/d.txt")?.dirty).toBe(true);
     expect(await saveDocument("/r/d.txt")).toBe(true);
-    expect(writeFile).toHaveBeenCalledWith("/r", "/r/d.txt", "two", "UTF-8", false);
+    // The save names the stamp the file had when it was read.
+    expect(writeFile).toHaveBeenCalledWith("/r", "/r/d.txt", "two", "UTF-8", false, { size: 3, modified: 1000 });
     expect(meta("/r/d.txt")?.dirty).toBe(false);
   });
 
@@ -152,5 +167,99 @@ describe("models and editors", () => {
     off();
     expect(seen).toEqual([false]);
     expect(head.disposed).toBe(true);
+  });
+});
+
+describe("changes made on disk", () => {
+  it("does not re-read a file whose stamp did not change", async () => {
+    readFile.mockResolvedValue(text("same"));
+    await loadDocument("/r", "/r/k.txt");
+    fileStamp.mockResolvedValue({ size: 4, modified: 1000 });
+    await refreshDocument("/r/k.txt");
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("re-reads a clean file that changed on disk", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/l.txt");
+    fileStamp.mockResolvedValue({ size: 9, modified: 5000 });
+    readFile.mockResolvedValueOnce(text("agent did", { modified: 5000 }));
+    await refreshDocument("/r/l.txt");
+    expect(getModel("/r/l.txt")?.getValue()).toBe("agent did");
+    expect(meta("/r/l.txt")).toMatchObject({ dirty: false, changedOnDisk: false });
+  });
+
+  it("keeps unsaved edits and flags the file when it changed on disk", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/m.txt");
+    edit("/r/m.txt", "mine");
+    fileStamp.mockResolvedValue({ size: 9, modified: 5000 });
+    await refreshDocument("/r/m.txt");
+    expect(readFile).toHaveBeenCalledTimes(1);
+    expect(getModel("/r/m.txt")?.getValue()).toBe("mine");
+    expect(meta("/r/m.txt")).toMatchObject({ dirty: true, changedOnDisk: true });
+  });
+
+  it("flags a save that would overwrite a change on disk, and overwrites once the user keeps theirs", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/n.txt");
+    edit("/r/n.txt", "mine");
+    writeFile.mockRejectedValueOnce({ kind: "conflict", message: "changed on disk" });
+    expect(await saveDocument("/r/n.txt")).toBe(false);
+    expect(meta("/r/n.txt")).toMatchObject({ dirty: true, changedOnDisk: true });
+
+    fileStamp.mockResolvedValue({ size: 9, modified: 5000 });
+    await keepMine("/r/n.txt");
+    expect(meta("/r/n.txt")?.changedOnDisk).toBe(false);
+    writeFile.mockResolvedValueOnce({ size: 4, modified: 6000 });
+    expect(await saveDocument("/r/n.txt")).toBe(true);
+    expect(writeFile).toHaveBeenLastCalledWith("/r", "/r/n.txt", "mine", "UTF-8", false, { size: 9, modified: 5000 });
+    expect(meta("/r/n.txt")?.dirty).toBe(false);
+  });
+
+  it("does not let a refresh undo a reopen with another encoding", async () => {
+    readFile.mockResolvedValueOnce(text("x"));
+    await loadDocument("/r", "/r/o.txt");
+    let finishReopen: (v: unknown) => void = () => {};
+    readFile.mockImplementationOnce(() => new Promise((resolve) => (finishReopen = resolve)));
+    const reopen = loadDocument("/r", "/r/o.txt", { encoding: "Shift_JIS" });
+    fileStamp.mockResolvedValue({ size: 9, modified: 5000 });
+    await refreshDocument("/r/o.txt");
+    finishReopen(text("as sjis", { encoding: "Shift_JIS" }));
+    await reopen;
+    expect(fileStamp).not.toHaveBeenCalled();
+    expect(meta("/r/o.txt")?.encoding).toBe("Shift_JIS");
+  });
+
+  it("runs saves of one file one after another", async () => {
+    readFile.mockResolvedValueOnce(text("a"));
+    await loadDocument("/r", "/r/p.txt");
+    edit("/r/p.txt", "b");
+    const calls: string[] = [];
+    writeFile.mockImplementation(async (_r, _p, t: string) => {
+      calls.push(`start ${t}`);
+      await new Promise((r) => setTimeout(r, 5));
+      calls.push(`end ${t}`);
+      return { size: 1, modified: 2000 + calls.length };
+    });
+    const first = saveDocument("/r/p.txt");
+    edit("/r/p.txt", "c");
+    const second = saveDocument("/r/p.txt");
+    await Promise.all([first, second]);
+    // The second write starts only after the first one ended.
+    expect(calls.map((c) => c.split(" ")[0])).toEqual(["start", "end", "start", "end"]);
+  });
+});
+
+describe("closing", () => {
+  it("keeps no committed copy for a file closed while it loaded", async () => {
+    readFile.mockResolvedValueOnce(text("w"));
+    await loadDocument("/r", "/r/q.txt");
+    let finish: (v: unknown) => void = () => {};
+    readHeadFile.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
+    const head = loadHead("/r", "/r/q.txt");
+    closeDocument("/r/q.txt");
+    finish(text("old"));
+    expect(await head).toBeNull();
   });
 });
