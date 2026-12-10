@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { kindInfo, type SessionKind } from "./kinds";
 
 export interface Session {
   /** Backend session id. */
@@ -6,6 +7,8 @@ export interface Session {
   repoId: string;
   /** Number shown in the default name, counted per repo. */
   seq: number;
+  /** What the session was started to run. */
+  kind: SessionKind;
   /** Title the shell set through an escape sequence, if any. */
   title: string | null;
   status: "running" | "exited";
@@ -68,4 +71,4 @@ export const useSessions = create<SessionsState>((set) => ({
   setVisible: (id) => set({ visibleId: id }),
 }));
 
-export const sessionName = (s: Session) => s.title || `Session ${s.seq}`;
+export const sessionName = (s: Session) => s.title || `${kindInfo(s.kind).short} ${s.seq}`;

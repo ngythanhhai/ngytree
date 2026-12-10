@@ -68,7 +68,7 @@ export function FileExplorer({ repo, active }: { repo: Repo; active: boolean }) 
             >
               {v}
               {v === "changes" && count > 0 && (
-                <span className="rounded-full bg-modified/15 px-1.5 font-mono text-[10.5px] text-modified">{count}</span>
+                <span className="rounded-full bg-modified/15 px-1.5 font-mono text-[0.65625rem] text-modified">{count}</span>
               )}
             </button>
           ))}

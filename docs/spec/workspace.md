@@ -20,7 +20,11 @@ A window holds several repos. Each repo has its own file tree and its own termin
 
 - **Repo bar**: one tab per opened folder; `+` opens a folder picker. The list is remembered.
 - **Left sidebar**: `Files` is the folder tree (lazy, right-click to create a file or folder). `Changes` lists files git reports as changed.
-- **Center**: two tabs, `Terminal` (the selected session) and `File`. Clicking a file selects the `File` tab.
+- **Center**: tabs in two rows above one view.
+  - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
+  - File row, only while a file is open: one tab per open file, in the order opened. Opening a file that is already open shows its tab. A file with unsaved edits shows a dot; closing it asks first.
+  - Each tab has `×` (also middle click). Closing the shown file shows the tab to its right, else to its left. With no file open, the view goes back to the terminal.
+  - The view shows the current tab of the row used last; that tab is a box in the repo colour. The current tab of the other row is a grey box.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
   - When Claude Code runs in a session, clicking the session (or its chevron) opens the chat as a timeline below it; clicking the selected session again closes it. The timeline shows one short line per prompt (filled dot), reply (hollow dot), tool call or `!` shell command (square). The latest 30 show first; "Show earlier" adds more. Commands have a copy button.
   - Clicking a line opens it in full in a dialog: Markdown rendered, every code block and command with a copy button, `←` / `→` to step through the chat.
@@ -38,12 +42,16 @@ A window holds several repos. Each repo has its own file tree and its own termin
 
 | Keys (macOS) | Action |
 |---|---|
-| `⌘T` | New terminal session in the current repo |
+| `⌘T` | New terminal in the current repo (other kinds from the `+` menu) |
 | `⌘O` | Open a folder as a repo |
-| `⌘1` / `⌘2` | Terminal tab / File tab |
+| `⌘1` / `⌘2` | Show the current terminal / the current file |
+| `⌘W` | Close the file tab on screen (terminal tabs close with `×` only, so an agent is never closed by accident) |
+| `⌘B` / `⇧⌘B` | Show or hide the files sidebar / the sessions sidebar |
+| `⌘,` | Settings |
 | `⌘⇧[` / `⌘⇧]` | Previous / next repo |
 | `⌘S` | Save (in the editor) |
 | `⌘F` / `⌥⌘F` | Find / find and replace (Monaco, regex supported) |
+| `⇧↩` / `⌥↩` | New line in the terminal without submitting (sends ESC + CR, which Claude Code reads as a line break) |
 
 On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` keys still reach the shell.
 
@@ -56,3 +64,14 @@ On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` 
 - When the window regains focus, open files that were not edited are re-read from disk.
 
 Out of scope for the MVP: git worktree management, rename and delete in the tree, file watching (git status refreshes every few seconds and on window focus), terminal split panes.
+
+## Settings and sidebars
+
+- The top bar's right end has, left to right: toggle the files sidebar, toggle the sessions sidebar, Settings.
+- A hidden sidebar keeps its state (open folders, expanded chats) but runs nothing: React `Activity` stops its effects, so file tree refresh on focus, chat history and transcript polling, and chat link polling pause until it shows again. On showing, the file tree reloads its open folders. Git status keeps polling, since the status bar, the editor's diff mode and file tabs use it.
+- Settings (applied as changed, saved in `localStorage` under `ngytree.appearance`):
+  - Background: a preset palette (Graphite, Midnight, Black, Ember, Forest, Slate). It sets the surface colours of the UI, terminals and editor; ANSI and git colours stay.
+  - Interface text: font and size (11–16 px). Text and spacing are in `rem`, so the size scales the whole UI.
+  - Code text: font and size (10–22 px) for terminals and the editor.
+  - Fonts: the list shows the fonts this machine has (detected by measuring text), plus "Other font…" to type any installed font by name.
+

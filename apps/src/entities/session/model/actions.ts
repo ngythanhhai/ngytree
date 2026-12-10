@@ -2,6 +2,7 @@ import { toast } from "@/shared/lib";
 import { errorMessage } from "@/shared/api";
 import { onSessionExit, onSessionOutput, sessionKill, sessionSpawn } from "../api/pty";
 import { createTerminal, disposeTerminal, getTerminal, writeOutput } from "../lib/terminals";
+import type { SessionKind } from "./kinds";
 import { useSessions } from "./store";
 
 /** Exits that arrived before their session was added: the shell can die right after spawn. */
@@ -16,13 +17,13 @@ function applyExit(id: number, code: number | null) {
 /** Bumped when a repo's sessions are closed, so a spawn still in flight can tell it was overtaken. */
 const generations = new Map<string, number>();
 
-/** Starts a shell in `repoPath` and makes it the repo's active session. */
-export async function startSession(repoId: string, repoPath: string): Promise<number | null> {
+/** Starts a shell in `repoPath`, or an agent inside one, and makes it the repo's active session. */
+export async function startSession(repoId: string, repoPath: string, kind: SessionKind = "shell"): Promise<number | null> {
   const generation = generations.get(repoId) ?? 0;
   try {
     // Listen first: the shell prints and may exit right after it is spawned.
     await initSessionEvents();
-    const id = await sessionSpawn(repoPath, 80, 24);
+    const id = await sessionSpawn(repoPath, 80, 24, kind === "shell" ? null : kind);
     if ((generations.get(repoId) ?? 0) !== generation) {
       // The repo was closed while the shell was starting: nobody is left to own it.
       void sessionKill(id).catch(() => {});
@@ -32,7 +33,7 @@ export async function startSession(repoId: string, repoPath: string): Promise<nu
     createTerminal(id);
     const state = useSessions.getState();
     const seq = Math.max(0, ...state.sessions.filter((s) => s.repoId === repoId).map((s) => s.seq)) + 1;
-    state.add({ id, repoId, seq, title: null, status: "running", exitCode: null, unread: false });
+    state.add({ id, repoId, seq, kind, title: null, status: "running", exitCode: null, unread: false });
     if (earlyExits.has(id)) {
       applyExit(id, earlyExits.get(id) ?? null);
       earlyExits.delete(id);

@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
-import { closeSession, sessionName, startSession, useSessions, type Session } from "@/entities/session";
+import { closeSession, NewSessionMenu, sessionName, useSessions, type Session } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { cn } from "@/shared/lib";
 import { Collapse, ErrorBoundary } from "@/shared/ui";
@@ -59,13 +59,13 @@ function SessionRow({
           }
         }}
         className={cn(
-          "group flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          "group flex h-8 items-center gap-2 rounded-md px-2 text-[0.78125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
           active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
         )}
       >
         <Dot session={s} />
         <span className="min-w-0 flex-1 truncate">{sessionName(s)}</span>
-        {s.status === "exited" && <span className="text-[11px] text-dim">{s.exitCode ? `exit ${s.exitCode}` : "exited"}</span>}
+        {s.status === "exited" && <span className="text-[0.6875rem] text-dim">{s.exitCode ? `exit ${s.exitCode}` : "exited"}</span>}
         {hasChat && (
           <button
             type="button"
@@ -116,18 +116,21 @@ export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => vo
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between border-b px-3">
         <span className="font-medium">Sessions</span>
-        <button
-          type="button"
-          title="New session (⌘T)"
-          aria-label="New session"
-          onClick={() => {
-            void startSession(repo.id, repo.path);
-            onSelect();
-          }}
-          className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <PlusIcon className="size-4" />
-        </button>
+        <NewSessionMenu
+          repo={repo}
+          align="end"
+          onStarted={onSelect}
+          trigger={
+            <button
+              type="button"
+              title="New terminal or agent"
+              aria-label="New terminal or agent"
+              className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
+            >
+              <PlusIcon className="size-4" />
+            </button>
+          }
+        />
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {sessions.map((s) => (
@@ -144,7 +147,7 @@ export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => vo
           />
         ))}
         {sessions.length === 0 && (
-          <li className="px-2 py-6 text-center text-[12.5px] text-dim">No sessions in {repo.name}</li>
+          <li className="px-2 py-6 text-center text-[0.78125rem] text-dim">No sessions in {repo.name}</li>
         )}
       </ul>
     </div>

@@ -15,7 +15,7 @@ export function Toaster() {
         <div
           key={t.id}
           className={cn(
-            "pointer-events-auto flex items-start gap-2 rounded-lg border bg-popover px-3 py-2 text-[12.5px] shadow-lg select-text animate-in fade-in-0 slide-in-from-bottom-2",
+            "pointer-events-auto flex items-start gap-2 rounded-lg border bg-popover px-3 py-2 text-[0.78125rem] shadow-lg select-text animate-in fade-in-0 slide-in-from-bottom-2",
             t.kind === "error" ? "border-destructive/50" : "border-border",
           )}
         >

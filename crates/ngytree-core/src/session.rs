@@ -31,6 +31,26 @@ pub struct SpawnOptions {
     pub program: Option<String>,
     /// Arguments for `program`. Defaults to a login shell flag on Unix.
     pub args: Option<Vec<String>>,
+    /// A command line for the user's shell to run first, such as `claude`.
+    /// When it ends, an interactive shell takes over, so the session stays.
+    /// Only used with the default program on Unix.
+    pub command: Option<String>,
+}
+
+/// One quoted word for a POSIX shell.
+fn shell_quote(word: &str) -> String {
+    format!("'{}'", word.replace('\'', "'\\''"))
+}
+
+/// Arguments that make `shell` run `command` in a login, interactive shell
+/// (so PATH and aliases match a normal terminal), then become a login shell.
+pub fn command_args(shell: &str, command: &str) -> Vec<String> {
+    vec![
+        "-l".into(),
+        "-i".into(),
+        "-c".into(),
+        format!("{command}; exec {} -l", shell_quote(shell)),
+    ]
 }
 
 /// Each part has its own lock, so a write blocked on a full PTY never holds up
@@ -110,7 +130,14 @@ impl SessionManager {
 
         let program = opts.program.clone().unwrap_or_else(default_program);
         let mut cmd = CommandBuilder::new(&program);
+        let startup = opts
+            .command
+            .as_deref()
+            .filter(|_| opts.program.is_none() && opts.args.is_none() && !cfg!(windows));
         match &opts.args {
+            None if startup.is_some() => {
+                cmd.args(command_args(&program, startup.unwrap_or_default()));
+            }
             Some(args) => {
                 cmd.args(args);
             }
@@ -276,6 +303,7 @@ mod tests {
             rows: 24,
             program: Some("/bin/sh".into()),
             args: Some(vec![]),
+            command: None,
         }
     }
 
@@ -320,6 +348,40 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(10)).unwrap();
         let out = String::from_utf8_lossy(&events.out.lock().unwrap()).into_owned();
         assert!(out.contains("30 100"), "{out}");
+    }
+
+    #[test]
+    fn command_args_run_the_command_then_hand_over_to_the_shell() {
+        assert_eq!(
+            command_args("/bin/zsh", "claude"),
+            vec!["-l", "-i", "-c", "claude; exec '/bin/zsh' -l"]
+        );
+        assert_eq!(
+            command_args("/opt/it's/sh", "x")[3],
+            "x; exec '/opt/it'\\''s/sh' -l"
+        );
+    }
+
+    #[test]
+    fn a_startup_command_runs_and_the_session_stays_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (m, events, rx) = manager();
+        let id = m
+            .spawn(SpawnOptions {
+                cwd: dir.path().to_path_buf(),
+                cols: 80,
+                rows: 24,
+                program: None,
+                args: None,
+                command: Some("echo ngy-$((40+2))".into()),
+            })
+            .unwrap();
+        // The shell that takes over still answers.
+        m.write(id, b"echo after-$((1+1)); exit 0\n").unwrap();
+        rx.recv_timeout(Duration::from_secs(20)).unwrap();
+        let out = String::from_utf8_lossy(&events.out.lock().unwrap()).into_owned();
+        assert!(out.contains("ngy-42"), "{out}");
+        assert!(out.contains("after-2"), "{out}");
     }
 
     #[test]

@@ -2,6 +2,7 @@ import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal } from "@xterm/xterm";
 import { openUrl } from "@/shared/api";
+import { codeFontOptions, paletteById, useAppearance, type Palette } from "@/shared/config";
 import { sessionResize, sessionWrite } from "../api/pty";
 import { useSessions } from "../model/store";
 
@@ -18,11 +19,12 @@ const entries = new Map<number, TerminalEntry>();
 const pending = new Map<number, Uint8Array[]>();
 const closed = new Set<number>();
 
-export const TERMINAL_THEME = {
-  background: "#101216",
+/** Terminal colours: the background follows the chosen palette, the ANSI colours stay. */
+export const terminalTheme = (palette: Palette) => ({
+  background: palette.background,
   foreground: "#d9dce2",
   cursor: "#66c2ee",
-  cursorAccent: "#101216",
+  cursorAccent: palette.background,
   selectionBackground: "#66c2ee40",
   black: "#1c2027",
   red: "#f0707a",
@@ -40,22 +42,61 @@ export const TERMINAL_THEME = {
   brightMagenta: "#f39ae0",
   brightCyan: "#8fd8f7",
   brightWhite: "#f4f6f9",
-};
+});
+
+/** xterm takes the line height as a multiple of the font size. */
+function terminalFont() {
+  const { fontFamily, fontSize, lineHeight } = codeFontOptions(useAppearance.getState());
+  return { fontFamily, fontSize, lineHeight: lineHeight / fontSize };
+}
+
+// Settings changes reach terminals that are already open.
+useAppearance.subscribe((now, before) => {
+  const fontChanged = now.codeFont !== before.codeFont || now.codeSize !== before.codeSize;
+  const paletteChanged = now.palette !== before.palette;
+  if (!fontChanged && !paletteChanged) return;
+  for (const { term, fit, host } of entries.values()) {
+    if (fontChanged) Object.assign(term.options, terminalFont());
+    if (paletteChanged) term.options.theme = terminalTheme(paletteById(now.palette));
+    // A hidden terminal measures zero; it fits itself when shown.
+    if (fontChanged && host?.offsetParent) fit.fit();
+  }
+});
+
+/** ESC + CR: what a terminal with Option as Meta sends for Option+Enter. */
+export const NEWLINE_SEQUENCE = "\x1b\r";
+
+/**
+ * Bytes to send instead of xterm's own for a key, or null to let xterm handle it.
+ * xterm sends a plain CR for Shift+Enter and Option+Enter, so Claude Code (and
+ * similar prompts) would submit. They read ESC + CR as "new line" instead; zsh
+ * inserts a line break into the command being typed.
+ */
+export function keySequence(e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey" | "metaKey" | "ctrlKey" | "isComposing">): string | null {
+  if (e.key !== "Enter" || e.isComposing || e.metaKey || e.ctrlKey) return null;
+  return e.shiftKey || e.altKey ? NEWLINE_SEQUENCE : null;
+}
 
 export function createTerminal(id: number): TerminalEntry {
   const term = new Terminal({
-    fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
-    fontSize: 13,
-    lineHeight: 1.25,
+    ...terminalFont(),
     cursorBlink: true,
     scrollback: 10000,
     allowProposedApi: true,
-    theme: TERMINAL_THEME,
+    theme: terminalTheme(paletteById(useAppearance.getState().palette)),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
   term.loadAddon(new WebLinksAddon((_e, uri) => void openUrl(uri)));
   term.onData((data) => void sessionWrite(id, data).catch(() => {}));
+  term.attachCustomKeyEventHandler((e) => {
+    const sequence = keySequence(e);
+    if (sequence === null) return true;
+    if (e.type === "keydown") void sessionWrite(id, sequence).catch(() => {});
+    // Swallow keypress and keyup too, or xterm sends its own Enter after ours.
+    e.preventDefault();
+    return false;
+  });
   term.onResize(({ cols, rows }) => void sessionResize(id, cols, rows).catch(() => {}));
   term.onTitleChange((title) => useSessions.getState().patch(id, { title: title.trim() || null }));
 

@@ -1,8 +1,9 @@
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { call } from "@/shared/api";
 
-export const sessionSpawn = (cwd: string, cols: number, rows: number) =>
-  call<number>("session_spawn", { cwd, cols, rows });
+/** Starts a shell in `cwd`; with `agent`, the shell runs that agent first. */
+export const sessionSpawn = (cwd: string, cols: number, rows: number, agent: string | null = null) =>
+  call<number>("session_spawn", { cwd, cols, rows, agent });
 export const sessionWrite = (id: number, data: string) => call<void>("session_write", { id, data });
 export const sessionResize = (id: number, cols: number, rows: number) =>
   call<void>("session_resize", { id, cols, rows });

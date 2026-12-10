@@ -8,10 +8,10 @@ export function CodeBlock({ code, lang }: { code: string; lang?: string }) {
   return (
     <div className="group/code relative my-2 overflow-hidden rounded-lg border bg-background">
       <div className="flex h-7 items-center justify-between border-b pr-1 pl-3">
-        <span className="font-mono text-[11px] text-dim">{lang || "text"}</span>
+        <span className="font-mono text-[0.6875rem] text-dim">{lang || "text"}</span>
         <CopyButton text={code} label="Copy code" />
       </div>
-      <pre className="overflow-x-auto px-3 py-2 font-mono text-[12px] leading-[1.6] text-foreground">
+      <pre className="overflow-x-auto px-3 py-2 font-mono text-[0.75rem] leading-[1.6] text-foreground">
         <code>{code}</code>
       </pre>
     </div>
@@ -71,7 +71,7 @@ function BlockView({ block }: { block: Block }) {
       return <CodeBlock code={block.text} lang={block.lang} />;
     case "heading":
       return (
-        <p className={cn("mt-3 mb-1 font-semibold text-foreground", block.level <= 2 ? "text-[14px]" : "text-[13px]")}>
+        <p className={cn("mt-3 mb-1 font-semibold text-foreground", block.level <= 2 ? "text-[0.875rem]" : "text-[0.8125rem]")}>
           <InlineView nodes={block.inline} />
         </p>
       );
@@ -104,7 +104,7 @@ function BlockView({ block }: { block: Block }) {
     case "table":
       return (
         <div className="my-2 overflow-x-auto rounded-lg border">
-          <table className="w-full border-collapse text-[12px]">
+          <table className="w-full border-collapse text-[0.75rem]">
             <thead className="bg-accent/60">
               <tr>
                 {block.head.map((c, i) => (
@@ -137,7 +137,7 @@ function BlockView({ block }: { block: Block }) {
 export const Markdown = memo(function Markdown({ source, className }: { source: string; className?: string }) {
   const blocks = useMemo(() => parseMarkdown(source), [source]);
   return (
-    <div className={cn("text-[13px] leading-[1.65] break-words text-foreground/90", className)}>
+    <div className={cn("text-[0.8125rem] leading-[1.65] break-words text-foreground/90", className)}>
       {blocks.map((b, i) => (
         <BlockView key={i} block={b} />
       ))}

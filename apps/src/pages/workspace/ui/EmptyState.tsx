@@ -13,7 +13,7 @@ export function EmptyState() {
         <Button size="lg" onClick={() => void openRepoFolder()}>
           <FolderOpenIcon /> Open folder
         </Button>
-        <p className="text-[12px] text-dim">or press ⌘O</p>
+        <p className="text-[0.75rem] text-dim">or press ⌘O</p>
       </div>
     </div>
   );

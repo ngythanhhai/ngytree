@@ -62,11 +62,11 @@ export function CreateRow({
             if (e.key === "Escape") onCancel();
           }}
           onBlur={() => !busy.current && !error && onCancel()}
-          className="min-w-0 flex-1 bg-transparent text-[12.5px] text-foreground outline-none select-text placeholder:text-dim"
+          className="min-w-0 flex-1 bg-transparent text-[0.78125rem] text-foreground outline-none select-text placeholder:text-dim"
         />
       </div>
       {error && (
-        <p className="mt-0.5 rounded-sm bg-destructive/10 px-2 py-1 text-[11.5px] text-destructive select-text" style={{ marginLeft: depth * 12 + 16 }}>
+        <p className="mt-0.5 rounded-sm bg-destructive/10 px-2 py-1 text-[0.71875rem] text-destructive select-text" style={{ marginLeft: depth * 12 + 16 }}>
           {error}
         </p>
       )}

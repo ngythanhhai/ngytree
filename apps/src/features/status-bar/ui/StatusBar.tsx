@@ -24,7 +24,7 @@ export function StatusBar({ repo, showFile }: { repo: Repo | null; showFile: boo
   return (
     <footer
       style={repo ? accent(repo.hue) : undefined}
-      className="flex h-6 shrink-0 items-center justify-between gap-4 border-t bg-panel px-3 text-[11.5px] text-muted-foreground"
+      className="flex h-6 shrink-0 items-center justify-between gap-4 border-t bg-panel px-3 text-[0.71875rem] text-muted-foreground"
     >
       <div className="flex min-w-0 items-center gap-3">
         {repo ? (

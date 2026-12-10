@@ -44,12 +44,16 @@ export function useTree(root: string, active: boolean) {
     [root],
   );
 
-  // Load the root when the repo first becomes visible.
+  // Load the root when the repo first becomes visible. When it shows again later
+  // (another repo was active, or the sidebar was hidden), reload what is open.
   const rootLoaded = useRef(false);
   useEffect(() => {
-    if (active && !rootLoaded.current) {
+    if (!active) return;
+    if (!rootLoaded.current) {
       rootLoaded.current = true;
       void load(root);
+    } else {
+      expandedRef.current.forEach((dir) => void load(dir));
     }
   }, [active, root, load]);
 

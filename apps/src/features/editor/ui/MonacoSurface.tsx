@@ -1,5 +1,6 @@
 import { useEffect, useImperativeHandle, useRef } from "react";
 import { cn } from "@/shared/lib";
+import { codeFontOptions, useAppearance } from "@/shared/config";
 import { onModelRelease } from "../model/documents";
 import { monaco } from "../model/monaco";
 
@@ -29,9 +30,6 @@ interface Props {
 
 const BASE_OPTIONS = {
   theme: "ngytree",
-  fontFamily: '"JetBrains Mono Variable", ui-monospace, Menlo, monospace',
-  fontSize: 13,
-  lineHeight: 20,
   fontLigatures: false,
   minimap: { enabled: false },
   scrollBeyondLastLine: false,
@@ -65,9 +63,11 @@ export function MonacoSurface({ mode, model, original, readOnly, onSave, onCurso
 
   useEffect(() => {
     if (!editorEl.current || !diffEl.current) return;
-    const code = monaco.editor.create(editorEl.current, { ...BASE_OPTIONS, model: null });
+    const font = codeFontOptions(useAppearance.getState());
+    const code = monaco.editor.create(editorEl.current, { ...BASE_OPTIONS, ...font, model: null });
     const compare = monaco.editor.createDiffEditor(diffEl.current, {
       ...BASE_OPTIONS,
+      ...font,
       renderSideBySide: true,
       originalEditable: false,
       ignoreTrimWhitespace: false,
@@ -79,7 +79,17 @@ export function MonacoSurface({ mode, model, original, readOnly, onSave, onCurso
     }
     editor.current = code;
     diff.current = compare;
+    // Font settings apply to open editors straight away.
+    const unsubscribe = useAppearance.subscribe((now, before) => {
+      if (now.codeFont === before.codeFont && now.codeSize === before.codeSize) return;
+      const next = codeFontOptions(now);
+      code.updateOptions(next);
+      compare.updateOptions(next);
+      // Monaco caches glyph widths per font; measure again for the new one.
+      void document.fonts.ready.then(() => monaco.editor.remeasureFonts());
+    });
     return () => {
+      unsubscribe();
       compare.setModel(null);
       code.dispose();
       compare.dispose();
