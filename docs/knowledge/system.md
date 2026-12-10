@@ -147,6 +147,8 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `session_write` | `id, data` | nothing |
 | `session_resize` | `id, cols, rows` | nothing |
 | `session_kill` | `id` | nothing |
+| `chat_agents` | `cwd, id` | the subagents chat `id` started: `{ id, agentType, description, toolUseId?, state, depth, startedAt?, updatedAt }[]`, oldest first |
+| `chat_read_agent` | `cwd, id, agent, known_size?` | the subagent's transcript, or `null` when it still has `known_size` bytes |
 
 Events: `session-output` `{ id, data }` (`data` is base64 of raw bytes) and `session-exit` `{ id, code }`.
 

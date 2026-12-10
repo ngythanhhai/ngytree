@@ -39,6 +39,8 @@ pub fn run() {
             commands::chat_links,
             commands::chat_list,
             commands::chat_read,
+            commands::chat_agents,
+            commands::chat_read_agent,
             commands::log_write,
         ])
         .build(tauri::generate_context!())

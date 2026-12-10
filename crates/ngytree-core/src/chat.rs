@@ -91,6 +91,9 @@ pub struct ChatEntry {
     /// The tool's full input as pretty JSON, for tools without a command.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// The id of the tool call, for tool entries. A subagent names the call that started it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_use_id: Option<String>,
     /// RFC 3339 time the entry was written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub at: Option<String>,
@@ -103,6 +106,35 @@ pub struct ChatTranscript {
     pub size: u64,
     pub title: String,
     pub entries: Vec<ChatEntry>,
+}
+
+/// Whether a subagent is still at work.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AgentState {
+    Running,
+    Done,
+}
+
+/// A subagent a conversation started, such as with the `Agent` tool.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentSummary {
+    pub id: String,
+    /// Such as `general-purpose` or `Explore`.
+    pub agent_type: String,
+    pub description: String,
+    /// The tool call in the parent's transcript that started it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tool_use_id: Option<String>,
+    pub state: AgentState,
+    /// 1 for an agent the chat started, 2 for one a subagent started, and so on.
+    pub depth: u32,
+    /// RFC 3339 time of its first message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<String>,
+    /// Last write to its transcript, in milliseconds since the Unix epoch.
+    pub updated_at: u64,
 }
 
 /// A terminal session and the conversation running inside it.
@@ -284,23 +316,76 @@ impl ClaudeStore {
         if known_size == Some(size) {
             return Ok(None);
         }
-        let mut parsed = read_transcript(&path).ok_or_else(|| {
+        let parsed = read_transcript(&path, false).ok_or_else(|| {
             NgyError::Unsupported(format!("Chat {id} could not be read; see the log"))
         })?;
-        let base = parsed.cwd.clone().unwrap_or_else(|| cwd.to_string());
-        let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
-        for e in parsed
-            .entries
-            .iter_mut()
-            .filter(|e| e.kind == EntryKind::Tool)
-        {
-            e.text = relative_path(&e.text, &base, home.as_deref());
+        Ok(Some(transcript(parsed, size, cwd)))
+    }
+
+    /// The folder holding the subagents of chat `id`, next to its transcript.
+    fn agents_dir(&self, cwd: &str, id: &str) -> Result<Option<PathBuf>> {
+        if !valid_id(id) {
+            return Err(NgyError::InvalidInput(format!("Bad chat id {id}")));
         }
-        Ok(Some(ChatTranscript {
-            size,
-            title: parsed.title,
-            entries: parsed.entries,
-        }))
+        Ok(self
+            .find_transcript(cwd, id)
+            .map(|path| path.with_extension("").join("subagents")))
+    }
+
+    /// The subagents chat `id` started, oldest first. Empty when it started none.
+    pub fn agents(&self, cwd: &str, id: &str) -> Result<Vec<AgentSummary>> {
+        let Some(dir) = self.agents_dir(cwd, id)? else {
+            return Ok(Vec::new());
+        };
+        let Ok(items) = fs::read_dir(&dir) else {
+            return Ok(Vec::new());
+        };
+        let mut agents: Vec<AgentSummary> = items
+            .flatten()
+            .filter_map(|item| {
+                let name = item.file_name();
+                let agent = name
+                    .to_str()?
+                    .strip_prefix("agent-")?
+                    .strip_suffix(".meta.json")?;
+                valid_id(agent).then(|| read_agent_meta(&dir, agent))?
+            })
+            .collect();
+        agents.sort_by(|a, b| {
+            a.started_at
+                .cmp(&b.started_at)
+                .then_with(|| a.id.cmp(&b.id))
+        });
+        Ok(agents)
+    }
+
+    /// Reads the transcript of subagent `agent` of chat `id`. Returns `None`
+    /// when its size still equals `known_size`.
+    pub fn read_agent(
+        &self,
+        cwd: &str,
+        id: &str,
+        agent: &str,
+        known_size: Option<u64>,
+    ) -> Result<Option<ChatTranscript>> {
+        if !valid_id(agent) {
+            return Err(NgyError::InvalidInput(format!("Bad agent id {agent}")));
+        }
+        let path = self
+            .agents_dir(cwd, id)?
+            .map(|dir| dir.join(format!("agent-{agent}.jsonl")))
+            .filter(|p| p.is_file())
+            .ok_or_else(|| NgyError::NotFound(format!("No transcript for agent {agent}")))?;
+        let size = fs::metadata(&path)
+            .map_err(|e| NgyError::from_io(&path, &e))?
+            .len();
+        if known_size == Some(size) {
+            return Ok(None);
+        }
+        let parsed = read_transcript(&path, true).ok_or_else(|| {
+            NgyError::Unsupported(format!("Agent {agent} could not be read; see the log"))
+        })?;
+        Ok(Some(transcript(parsed, size, cwd)))
     }
 
     /// Finds Claude Code running under each `(session, shell pid)` pair.
@@ -347,6 +432,88 @@ impl ClaudeStore {
             .map_err(|e| warn_once(format!("{}: {e}", path.display())))
             .ok()
     }
+}
+
+/// A parsed transcript as the UI gets it: tool paths shortened against the
+/// folder the agent ran in, or `~`.
+fn transcript(mut parsed: Parsed, size: u64, cwd: &str) -> ChatTranscript {
+    let base = parsed.cwd.clone().unwrap_or_else(|| cwd.to_string());
+    let home = std::env::var("HOME").ok().filter(|h| !h.is_empty());
+    for e in parsed
+        .entries
+        .iter_mut()
+        .filter(|e| e.kind == EntryKind::Tool)
+    {
+        e.text = relative_path(&e.text, &base, home.as_deref());
+    }
+    ChatTranscript {
+        size,
+        title: parsed.title,
+        entries: parsed.entries,
+    }
+}
+
+/// One subagent from its `agent-<id>.meta.json`, or `None` (logged) when the
+/// file cannot be understood.
+fn read_agent_meta(dir: &Path, agent: &str) -> Option<AgentSummary> {
+    let meta_path = dir.join(format!("agent-{agent}.meta.json"));
+    let parsed = fs::read_to_string(&meta_path)
+        .map_err(|e| e.to_string())
+        .and_then(|raw| serde_json::from_str::<Value>(&raw).map_err(|e| e.to_string()))
+        .and_then(|v| {
+            let text = |key: &str| {
+                v.get(key)
+                    .and_then(Value::as_str)
+                    .map(str::to_string)
+                    .ok_or_else(|| format!("no string field `{key}`"))
+            };
+            Ok((
+                text("agentType")?,
+                text("description")?,
+                v.get("toolUseId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
+                v.get("finished").and_then(Value::as_bool) == Some(true),
+                v.get("spawnDepth").and_then(Value::as_u64).unwrap_or(1),
+            ))
+        });
+    let (agent_type, description, tool_use_id, finished, depth) = parsed
+        .map_err(|e| warn_once(format!("{}: {e}", meta_path.display())))
+        .ok()?;
+    // The transcript appears with the agent's first message; until then the meta file stands in.
+    let log = dir.join(format!("agent-{agent}.jsonl"));
+    let file_meta = fs::metadata(&log)
+        .or_else(|_| fs::metadata(&meta_path))
+        .ok()?;
+    let updated_at = file_meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    Some(AgentSummary {
+        id: agent.to_string(),
+        agent_type,
+        description,
+        tool_use_id,
+        state: if finished {
+            AgentState::Done
+        } else {
+            AgentState::Running
+        },
+        depth: u32::try_from(depth).unwrap_or(u32::MAX),
+        started_at: first_timestamp(&log),
+        updated_at,
+    })
+}
+
+/// The `timestamp` of a transcript's first record.
+fn first_timestamp(path: &Path) -> Option<String> {
+    use std::io::BufRead;
+    let mut line = String::new();
+    std::io::BufReader::new(fs::File::open(path).ok()?)
+        .read_line(&mut line)
+        .ok()?;
+    timestamp(&serde_json::from_str(&line).ok()?)
 }
 
 /// Logs a warning the first time it is seen. Chats are polled, so the same
@@ -422,10 +589,10 @@ fn descendants(tree: &[(u32, u32)], root: u32) -> Vec<u32> {
 }
 
 /// Reads and parses a transcript, logging why when it cannot.
-fn read_transcript(path: &Path) -> Option<Parsed> {
+fn read_transcript(path: &Path, sidechains: bool) -> Option<Parsed> {
     let parsed = fs::read_to_string(path)
         .map_err(|e| e.to_string())
-        .and_then(|text| parse_transcript(&text));
+        .and_then(|text| parse_transcript(&text, sidechains));
     parsed
         .map_err(|e| warn_once(format!("{}: {e}", path.display())))
         .ok()
@@ -496,7 +663,7 @@ fn cached_meta(path: &Path, size: u64) -> Option<Meta> {
     {
         return meta.clone();
     }
-    let meta = read_transcript(path)
+    let meta = read_transcript(path, false)
         .filter(|p| !p.entries.is_empty())
         .map(|p| Meta {
             title: p.title,
@@ -531,7 +698,9 @@ struct Parsed {
 
 type Shape<T> = std::result::Result<T, String>;
 
-fn parse_transcript(text: &str) -> Shape<Parsed> {
+/// Parses a transcript. Records of subagents (`isSidechain`) are skipped unless
+/// `sidechains`: a subagent's own transcript holds nothing else.
+fn parse_transcript(text: &str, sidechains: bool) -> Shape<Parsed> {
     // The agent may be writing the last line right now: only read whole lines.
     let complete = if text.ends_with('\n') {
         text
@@ -551,7 +720,7 @@ fn parse_transcript(text: &str) -> Shape<Parsed> {
         if !v.is_object() {
             return Err(at_line("not a JSON object".into()));
         }
-        if v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
+        if !sidechains && v.get("isSidechain").and_then(Value::as_bool) == Some(true) {
             continue;
         }
         if cwd.is_none() {
@@ -656,6 +825,7 @@ fn user_entries(v: &Value, id: &str) -> Shape<Vec<ChatEntry>> {
         tool: None,
         command,
         detail: None,
+        tool_use_id: None,
         at: at.clone(),
     };
     let content = content(v)?;
@@ -727,6 +897,7 @@ fn assistant_entries(v: &Value, id: &str) -> Shape<Vec<ChatEntry>> {
                         tool: None,
                         command: None,
                         detail: None,
+                        tool_use_id: None,
                         at: at.clone(),
                     });
                 }
@@ -746,6 +917,7 @@ fn assistant_entries(v: &Value, id: &str) -> Shape<Vec<ChatEntry>> {
                     tool: Some(name),
                     command,
                     detail,
+                    tool_use_id: block.get("id").and_then(Value::as_str).map(str::to_string),
                     at: at.clone(),
                 });
             }
@@ -832,7 +1004,7 @@ mod tests {
 
     #[test]
     fn parses_prompts_replies_and_commands() {
-        let parsed = parse_transcript(&sample()).unwrap();
+        let parsed = parse_transcript(&sample(), false).unwrap();
         assert_eq!(parsed.title, "Fix login");
         let got: Vec<(&str, EntryKind, &str, Option<&str>)> = parsed
             .entries
@@ -868,13 +1040,13 @@ mod tests {
     fn title_falls_back_to_the_first_prompt() {
         let text = line(serde_json::json!({"type": "user", "uuid": "u1",
             "message": {"role": "user", "content": "First line\nsecond line"}}));
-        assert_eq!(parse_transcript(&text).unwrap().title, "First line");
+        assert_eq!(parse_transcript(&text, false).unwrap().title, "First line");
     }
 
     #[test]
     fn ignores_a_line_still_being_written() {
         let text = format!("{}{{\"type\":\"user\",\"mess", sample());
-        assert_eq!(parse_transcript(&text).unwrap().entries.len(), 6);
+        assert_eq!(parse_transcript(&text, false).unwrap().entries.len(), 6);
     }
 
     #[test]
@@ -897,7 +1069,7 @@ mod tests {
         ];
         for b in bad {
             let text = format!("{}{b}", sample());
-            let err = parse_transcript(&text).err();
+            let err = parse_transcript(&text, false).err();
             assert!(
                 err.as_deref().is_some_and(|e| e.starts_with("line 15:")),
                 "{b} -> {err:?}"
@@ -1073,6 +1245,106 @@ mod tests {
         assert_eq!(store.running_chat(43), None);
         assert_eq!(store.running_chat(44), None);
         assert_eq!(store.running_chat(45), None);
+    }
+
+    #[test]
+    fn lists_and_reads_subagents() {
+        let root = tempfile::tempdir().unwrap();
+        let store = ClaudeStore::new(root.path().to_path_buf());
+        let id = "11111111-2222-3333-4444-555555555555";
+        let dir = root.path().join("projects").join(encode_cwd(CWD));
+        fs::create_dir_all(&dir).unwrap();
+        // The parent calls the Agent tool; its own subagent records are not shown in it.
+        let parent = [
+            sample(),
+            line(serde_json::json!({"type": "assistant", "uuid": "a9",
+                "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_A", "name": "Agent",
+                    "input": {"description": "Review the frontend", "prompt": "Look at apps/src"}}]}})),
+        ]
+        .concat();
+        fs::write(dir.join(format!("{id}.jsonl")), parent).unwrap();
+        assert!(store.agents(CWD, id).unwrap().is_empty());
+
+        let agents = dir.join(id).join("subagents");
+        fs::create_dir_all(&agents).unwrap();
+        fs::write(
+            agents.join("agent-abc1.meta.json"),
+            r#"{"agentType":"general-purpose","description":"Review the frontend","toolUseId":"toolu_A","spawnDepth":1}"#,
+        )
+        .unwrap();
+        fs::write(
+            agents.join("agent-abc1.jsonl"),
+            [
+                line(serde_json::json!({"type": "user", "uuid": "s1", "isSidechain": true,
+                    "timestamp": "2026-12-10T02:00:00Z", "cwd": CWD,
+                    "message": {"role": "user", "content": "Look at apps/src"}})),
+                line(serde_json::json!({"type": "assistant", "uuid": "s2", "isSidechain": true,
+                    "message": {"role": "assistant", "content": [{"type": "tool_use", "id": "toolu_B",
+                        "name": "Read", "input": {"file_path": format!("{CWD}/apps/src/main.tsx")}}]}})),
+            ]
+            .concat(),
+        )
+        .unwrap();
+        fs::write(
+            agents.join("agent-def2.meta.json"),
+            r#"{"agentType":"Explore","description":"Find the store","finished":true,"spawnDepth":2}"#,
+        )
+        .unwrap();
+        // Broken and unrelated files are left out.
+        fs::write(agents.join("agent-bad3.meta.json"), "{").unwrap();
+        fs::write(agents.join("notes.txt"), "x").unwrap();
+
+        let list = store.agents(CWD, id).unwrap();
+        let got: Vec<_> = list
+            .iter()
+            .map(|a| (a.id.as_str(), a.state, a.depth, a.tool_use_id.as_deref()))
+            .collect();
+        // An agent with no transcript yet has no start time and sorts first.
+        assert_eq!(
+            got,
+            [
+                ("def2", AgentState::Done, 2, None),
+                ("abc1", AgentState::Running, 1, Some("toolu_A")),
+            ]
+        );
+        assert_eq!(list[1].started_at.as_deref(), Some("2026-12-10T02:00:00Z"));
+
+        // The parent's Agent call carries the id the subagent names.
+        let main = store.read(CWD, id, None).unwrap().unwrap();
+        let call = main
+            .entries
+            .iter()
+            .find(|e| e.tool.as_deref() == Some("Agent"))
+            .unwrap();
+        assert_eq!(call.tool_use_id.as_deref(), Some("toolu_A"));
+
+        let sub = store.read_agent(CWD, id, "abc1", None).unwrap().unwrap();
+        let entries: Vec<_> = sub
+            .entries
+            .iter()
+            .map(|e| (e.kind, e.text.as_str()))
+            .collect();
+        assert_eq!(
+            entries,
+            [
+                (EntryKind::User, "Look at apps/src"),
+                (EntryKind::Tool, "apps/src/main.tsx")
+            ]
+        );
+        assert!(
+            store
+                .read_agent(CWD, id, "abc1", Some(sub.size))
+                .unwrap()
+                .is_none()
+        );
+        assert!(matches!(
+            store.read_agent(CWD, id, "../x", None),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            store.read_agent(CWD, id, "def2", None),
+            Err(NgyError::NotFound(_))
+        ));
     }
 
     #[test]

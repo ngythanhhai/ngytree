@@ -1,5 +1,5 @@
 import { call } from "@/shared/api";
-import type { ChatLink, ChatSummary, ChatTranscript } from "../model/types";
+import type { AgentSummary, ChatLink, ChatSummary, ChatTranscript } from "../model/types";
 
 export const chatLinks = () => call<ChatLink[]>("chat_links");
 
@@ -9,3 +9,10 @@ export const chatList = (root: string) => call<ChatSummary[]>("chat_list", { roo
 /** Resolves to `null` when the transcript is still `knownSize` bytes long. */
 export const chatRead = (cwd: string, id: string, knownSize: number | null) =>
   call<ChatTranscript | null>("chat_read", { cwd, id, knownSize });
+
+/** The subagents chat `id` started, oldest first. */
+export const chatAgents = (cwd: string, id: string) => call<AgentSummary[]>("chat_agents", { cwd, id });
+
+/** A subagent's transcript; `null` when it is still `knownSize` bytes long. */
+export const chatReadAgent = (cwd: string, id: string, agent: string, knownSize: number | null) =>
+  call<ChatTranscript | null>("chat_read_agent", { cwd, id, agent, knownSize });
