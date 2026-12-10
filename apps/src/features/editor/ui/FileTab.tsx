@@ -121,6 +121,15 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
     if (visible && meta?.status === "ready" && !preview) surface.current?.focus();
   }, [visible, path, meta?.status, selected?.seq, preview]);
 
+  // A search hit asks for a place in the file: go there once, when the text is on screen.
+  const revealed = useRef<number | null>(null);
+  const reveal = selected?.reveal;
+  useEffect(() => {
+    if (!selected || !reveal || !visible || preview || meta?.status !== "ready" || selected.seq === revealed.current) return;
+    // Counts as done only once the editor took it; the effect runs again when anything it reads changes.
+    if (surface.current?.reveal(reveal.line, reveal.column)) revealed.current = selected.seq;
+  }, [selected, reveal, visible, preview, meta?.status, mode]);
+
   if (!path || !selected) {
     return (
       <div className="absolute inset-0 grid place-items-center text-center text-muted-foreground">

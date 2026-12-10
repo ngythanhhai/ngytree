@@ -9,12 +9,20 @@ interface Selected {
   open: string[];
   /** Changes on every open, so opening the file already shown still reveals it. */
   seq: number;
+  /** Where the last open asked the editor to put the cursor (a search hit); absent for a plain open. */
+  reveal?: Reveal;
+}
+
+/** A place in a file, 1-based. */
+export interface Reveal {
+  line: number;
+  column: number;
 }
 
 interface SelectionState {
   byRoot: Record<string, Selected | undefined>;
-  /** Opens `path` as a tab (at the end, if it is new) and shows it. */
-  open: (root: string, path: string) => void;
+  /** Opens `path` as a tab (at the end, if it is new) and shows it, with the cursor at `reveal` when given. */
+  open: (root: string, path: string, reveal?: Reveal) => void;
   /** Closes a tab. The neighbour to its right, else to its left, is shown instead. */
   close: (root: string, path: string) => void;
   clear: (root: string) => void;
@@ -38,11 +46,11 @@ export function nextAfterClose(open: string[], path: string): string | undefined
 /** Open files per repo root, and which one is shown. */
 export const useSelection = create<SelectionState>((set) => ({
   byRoot: {},
-  open: (root, path) =>
+  open: (root, path, reveal) =>
     set((s) => {
       const prev = s.byRoot[root];
       const open = prev?.open.includes(path) ? prev.open : [...(prev?.open ?? []), path];
-      return { byRoot: { ...s.byRoot, [root]: { path, open, seq: ++seq } } };
+      return { byRoot: { ...s.byRoot, [root]: { path, open, seq: ++seq, reveal } } };
     }),
   close: (root, path) =>
     set((s) => {

@@ -35,6 +35,19 @@ describe("matchShortcut on macOS", () => {
     expect(matchShortcut(key("Backslash", { ctrlKey: true }), false)).toBeNull();
   });
 
+  it("opens Go to file with Cmd+P and Search in files with Cmd+Shift+F", () => {
+    expect(matchShortcut(key("KeyP", { metaKey: true }), true)).toBe("quickOpen");
+    expect(matchShortcut(key("KeyP", { metaKey: true, shiftKey: true }), true)).toBeNull();
+    expect(matchShortcut(key("KeyF", { metaKey: true, shiftKey: true }), true)).toBe("searchFiles");
+    // Plain Cmd+F is the editor's find.
+    expect(matchShortcut(key("KeyF", { metaKey: true }), true)).toBeNull();
+    // Elsewhere both take Ctrl+Shift, so a bare Ctrl+P / Ctrl+F still reaches the shell and the editor.
+    expect(matchShortcut(key("KeyP", { ctrlKey: true, shiftKey: true }), false)).toBe("quickOpen");
+    expect(matchShortcut(key("KeyF", { ctrlKey: true, shiftKey: true }), false)).toBe("searchFiles");
+    expect(matchShortcut(key("KeyP", { ctrlKey: true }), false)).toBeNull();
+    expect(matchShortcut(key("KeyF", { ctrlKey: true }), false)).toBeNull();
+  });
+
   it("leaves Ctrl keys to the shell", () => {
     expect(matchShortcut(key("KeyT", { ctrlKey: true }), true)).toBeNull();
     expect(matchShortcut(key("KeyO", { ctrlKey: true }), true)).toBeNull();

@@ -8,6 +8,7 @@ use ngytree_core::chat::{
 use ngytree_core::encoding::{ENCODINGS, EncodingInfo, FileContent};
 use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind, FileStamp};
 use ngytree_core::git::{self, GitStatus};
+use ngytree_core::search::{self, SearchOptions, SearchResult};
 use ngytree_core::session::{SessionEvents, SessionId, SessionManager, SpawnOptions};
 use ngytree_core::{NgyError, Result};
 use serde::Serialize;
@@ -144,6 +145,22 @@ pub async fn move_entry(root: String, path: String, dest_dir: String) -> Result<
         )
     })
     .await
+}
+
+/// Finds text in the files of the repo at `root`.
+#[tauri::command]
+pub async fn search_text(
+    root: String,
+    query: String,
+    options: SearchOptions,
+) -> Result<SearchResult> {
+    blocking(move || search::search_text(&PathBuf::from(root), &query, options)).await
+}
+
+/// Every file of `root` that "Go to file" can offer, relative to it.
+#[tauri::command]
+pub async fn list_files(root: String) -> Result<Vec<String>> {
+    blocking(move || search::list_files(&PathBuf::from(root))).await
 }
 
 /// Moves a file or folder to the Trash.

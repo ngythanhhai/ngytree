@@ -9,7 +9,9 @@ export type ShortcutAction =
   | "openSettings"
   | "previousRepo"
   | "nextRepo"
-  | "toggleSplit";
+  | "toggleSplit"
+  | "quickOpen"
+  | "searchFiles";
 
 type KeyInfo = Pick<KeyboardEvent, "code" | "metaKey" | "ctrlKey" | "shiftKey" | "altKey">;
 
@@ -43,6 +45,11 @@ export function matchShortcut(e: KeyInfo, isMac: boolean): ShortcutAction | null
       return isMac ? "toggleRight" : null;
     case "Backslash":
       return plain ? "toggleSplit" : null;
+    case "KeyP":
+      return plain ? "quickOpen" : null;
+    case "KeyF":
+      // Shift on every system: Cmd+F and Ctrl+F stay with the editor's own find.
+      return e.shiftKey ? "searchFiles" : null;
     case "Comma":
       return plain ? "openSettings" : null;
     case "BracketLeft":
