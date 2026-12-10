@@ -18,7 +18,7 @@ NgyTree is developed on macOS first. Windows and Linux are untested until noted 
 
 | Tool | Version | Notes |
 |---|---|---|
-| Rust (`rustc`, `cargo`) | 1.77.2 or later (Tauri v2 minimum) | Install via `rustup`. Dev machine: 1.99.1 |
+| Rust (`rustc`, `cargo`) | 1.85 or later (edition 2024; Tauri v2 needs 1.77.2) | Install via `rustup`. Dev machine: 1.99.1 |
 | Node.js | Current LTS or later | Dev machine: 26.12.1 |
 | pnpm | 10.x | Dev machine: 10.11.1 |
 | Tauri CLI | 2.x | `cargo install tauri-cli --version "^2"` or `@tauri-apps/cli` |
