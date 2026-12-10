@@ -1,5 +1,5 @@
-export { useSessions, sessionName } from "./model/store";
-export type { Session } from "./model/store";
+export { useSessions, sessionName, panesOf, MIN_SPLIT_RATIO, MAX_SPLIT_RATIO } from "./model/store";
+export type { Session, Split } from "./model/store";
 export { SESSION_KINDS, kindInfo } from "./model/kinds";
 export type { SessionKind, KindInfo } from "./model/kinds";
 export { startSession, closeSession, closeRepoSessions, initSessionEvents } from "./model/actions";

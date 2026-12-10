@@ -72,10 +72,10 @@ export function initSessionEvents(): Promise<unknown> {
   listening ??= Promise.all([
     onSessionOutput(({ id, data }) => {
       writeOutput(id, data);
-      const { sessions, visibleId, patch } = useSessions.getState();
+      const { sessions, visibleIds, patch } = useSessions.getState();
       const s = sessions.find((x) => x.id === id);
       // Unread means the output is not on screen, even when it is the repo's active session.
-      if (s && visibleId !== id && !s.unread) patch(id, { unread: true });
+      if (s && !visibleIds.includes(id) && !s.unread) patch(id, { unread: true });
     }),
     onSessionExit(({ id, code }) => {
       // A session closed in the UI reports its exit after it was removed: nothing to do.

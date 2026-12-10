@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
-import { PlusIcon, XIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Columns2Icon, PlusIcon, RectangleHorizontalIcon, XIcon } from "lucide-react";
 import { FileTypeIcon, useDocs, useSelection } from "@/entities/file";
 import type { Repo } from "@/entities/repo";
 import { closeSession, NewSessionMenu, SessionIcon, sessionName, useSessions, type Session } from "@/entities/session";
@@ -14,7 +14,12 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@/shared/ui/context-menu";
 import { closeFileNow, requestCloseFile, usePendingClose } from "../model/close-file";
+import { toggleSplit } from "../model/split-terminal";
+
+const IS_MAC = navigator.platform.toLowerCase().includes("mac");
+const SPLIT_KEYS = IS_MAC ? "⌘\\" : "Ctrl+Shift+\\";
 
 export type Tab = "terminal" | "file";
 
@@ -24,6 +29,7 @@ export type Tab = "terminal" | "file";
  */
 function TabItem({
   current,
+  otherPane,
   onScreen,
   title,
   icon,
@@ -39,6 +45,8 @@ function TabItem({
   onMoveBy,
 }: {
   current: boolean;
+  /** Shown in the other, unfocused pane of a split view. */
+  otherPane?: boolean;
   onScreen: boolean;
   title: string;
   icon: ReactNode;
@@ -91,9 +99,11 @@ function TabItem({
         dragging && "opacity-50",
         current && onScreen
           ? "bg-repo/15 text-foreground ring-1 ring-repo/45 ring-inset"
-          : current
-            ? "bg-accent text-foreground"
-            : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
+          : otherPane && onScreen
+            ? "text-foreground ring-1 ring-repo/30 ring-inset hover:bg-accent/60"
+            : current
+              ? "bg-accent text-foreground"
+              : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
       {dropSide && (
@@ -153,56 +163,120 @@ function Row({
 function TerminalRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean; onShow: () => void }) {
   const all = useSessions((s) => s.sessions);
   const activeId = useSessions((s) => s.activeByRepo[repo.id]);
+  const split = useSessions((s) => s.splitByRepo[repo.id]);
   const setActive = useSessions((s) => s.setActive);
+  /** The session a right-click landed on. */
+  const [menuId, setMenuId] = useState<number | null>(null);
   const sessions = useMemo(() => all.filter((s: Session) => s.repoId === repo.id), [all, repo.id]);
   const keys = useMemo(() => sessions.map((s) => String(s.id)), [sessions]);
   const { rowRef, itemProps, dropState, moveBy } = useReorder(keys, (key, spot) =>
     useSessions.getState().move(Number(key), Number(spot.target), spot.after),
   );
 
+  const menuSession = sessions.find((s) => s.id === menuId);
   return (
-    <Row label="Terminals" className="h-9 py-1" ref={rowRef}>
-      {sessions.map((s) => (
-        <TabItem
-          key={s.id}
-          reorder={itemProps(String(s.id))}
-          {...dropState(String(s.id))}
-          onMoveBy={(delta) => moveBy(String(s.id), delta)}
-          current={s.id === activeId}
-          onScreen={onScreen}
-          title={sessionName(s)}
-          icon={<SessionIcon kind={s.kind} />}
-          label={sessionName(s)}
-          trailing={
-            s.status === "exited" ? (
-              <span className="size-2 rounded-full border border-dim" title="Exited" />
-            ) : s.unread ? (
-              <span className="size-2 rounded-full bg-primary" title="New output" />
-            ) : undefined
-          }
-          onSelect={() => {
-            setActive(repo.id, s.id);
+    <ContextMenu>
+      <ContextMenuTrigger
+        render={<div className="flex min-w-0 shrink-0" />}
+        onContextMenuCapture={(e: React.MouseEvent) => {
+          const tab = (e.target as HTMLElement).closest<HTMLElement>("[data-reorder-key]");
+          setMenuId(tab ? Number(tab.dataset.reorderKey) : null);
+        }}
+      >
+        <Row label="Terminals" className="h-9 min-w-0 flex-1 py-1" ref={rowRef}>
+          {sessions.map((s) => (
+            <TabItem
+              key={s.id}
+              reorder={itemProps(String(s.id))}
+              {...dropState(String(s.id))}
+              onMoveBy={(delta) => moveBy(String(s.id), delta)}
+              current={s.id === activeId}
+              otherPane={split?.other === s.id}
+              onScreen={onScreen}
+              title={sessionName(s)}
+              icon={<SessionIcon kind={s.kind} />}
+              label={sessionName(s)}
+              trailing={
+                s.status === "exited" ? (
+                  <span className="size-2 rounded-full border border-dim" title="Exited" />
+                ) : s.unread ? (
+                  <span className="size-2 rounded-full bg-primary" title="New output" />
+                ) : undefined
+              }
+              onSelect={() => {
+                setActive(repo.id, s.id);
+                onShow();
+              }}
+              onClose={() => closeSession(s.id)}
+              closeLabel={`Close ${sessionName(s)}`}
+            />
+          ))}
+          <NewSessionMenu
+            repo={repo}
+            onStarted={onShow}
+            trigger={
+              <button
+                type="button"
+                title="New terminal or agent"
+                aria-label="New terminal or agent"
+                className="ml-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:bg-accent data-popup-open:text-foreground"
+              >
+                <PlusIcon className="size-4" />
+              </button>
+            }
+          />
+          {sessions.length > 0 && (
+            <button
+              type="button"
+              title={split ? `Back to one pane (${SPLIT_KEYS})` : `Split with a new terminal on the right (${SPLIT_KEYS})`}
+              aria-label={split ? "Back to one pane" : "Split with a new terminal"}
+              aria-pressed={!!split}
+              onClick={() => {
+                void toggleSplit(repo);
+                onShow();
+              }}
+              className={cn(
+                "grid size-7 shrink-0 place-items-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60",
+                split ? "text-foreground" : "text-muted-foreground",
+              )}
+            >
+              {split ? <RectangleHorizontalIcon className="size-4" /> : <Columns2Icon className="size-4" />}
+            </button>
+          )}
+        </Row>
+      </ContextMenuTrigger>
+      <ContextMenuContent className="min-w-48">
+        {menuSession && menuSession.id !== activeId && menuSession.id !== split?.other && (
+          <ContextMenuItem
+            onClick={() => {
+              if (split) {
+                // Replace what the focused pane shows.
+                setActive(repo.id, menuSession.id);
+              } else {
+                useSessions.getState().split(repo.id, menuSession.id);
+              }
+              onShow();
+            }}
+          >
+            {split ? "Show in Focused Pane" : "Open in Split Right"}
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem
+          onClick={() => {
+            void toggleSplit(repo);
             onShow();
           }}
-          onClose={() => closeSession(s.id)}
-          closeLabel={`Close ${sessionName(s)}`}
-        />
-      ))}
-      <NewSessionMenu
-        repo={repo}
-        onStarted={onShow}
-        trigger={
-          <button
-            type="button"
-            title="New terminal or agent"
-            aria-label="New terminal or agent"
-            className="ml-0.5 grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60 data-popup-open:bg-accent data-popup-open:text-foreground"
-          >
-            <PlusIcon className="size-4" />
-          </button>
-        }
-      />
-    </Row>
+        >
+          {split ? "Back to One Pane" : "Split with New Terminal"}
+        </ContextMenuItem>
+        {menuSession && (
+          <>
+            <ContextMenuSeparator />
+            <ContextMenuItem onClick={() => closeSession(menuSession.id)}>Close {sessionName(menuSession)}</ContextMenuItem>
+          </>
+        )}
+      </ContextMenuContent>
+    </ContextMenu>
   );
 }
 
