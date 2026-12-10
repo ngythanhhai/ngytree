@@ -122,6 +122,17 @@ export function createTerminal(id: number): TerminalEntry {
 
 export const getTerminal = (id: number) => entries.get(id);
 
+/**
+ * Types `text` into a terminal as a paste, so a shell or agent that asked for bracketed
+ * paste gets it as one block, and gives the terminal the keyboard.
+ */
+export function pasteIntoTerminal(id: number, text: string) {
+  const entry = entries.get(id);
+  if (!entry || !text) return;
+  entry.term.paste(text);
+  entry.term.focus();
+}
+
 export function disposeTerminal(id: number) {
   closed.add(id);
   pending.delete(id);

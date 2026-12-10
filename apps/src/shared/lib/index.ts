@@ -10,3 +10,4 @@ export { copyText } from "./clipboard";
 export { moveItem, dropSpotAt, createDragTracker, useReorder } from "./reorder";
 export type { DropSpot } from "./reorder";
 export { useNow } from "./use-now";
+export { shellQuote, pastePaths } from "./shell-path";
