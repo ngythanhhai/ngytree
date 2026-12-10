@@ -16,7 +16,7 @@ export interface SurfaceHandle {
   replace: () => void;
   focus: () => void;
   /** Puts the cursor at a place (1-based) and scrolls it into the middle of the view. */
-  reveal: (line: number, column: number) => void;
+  reveal: (line: number, column: number) => boolean;
 }
 
 interface Props {
@@ -157,10 +157,11 @@ export function MonacoSurface({ mode, model, original, readOnly, onSave, onCurso
     focus: () => active()?.focus(),
     reveal: (line, column) => {
       const ed = active();
-      if (!ed) return;
+      if (!ed) return false;
       ed.setPosition({ lineNumber: line, column });
       ed.revealLineInCenter(line);
       ed.focus();
+      return true;
     },
   }));
 

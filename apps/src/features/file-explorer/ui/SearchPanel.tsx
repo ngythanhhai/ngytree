@@ -4,7 +4,7 @@ import { FileTypeIcon, useSelection, type SearchMatch, type SearchOptions } from
 import type { Repo } from "@/entities/repo";
 import { basename, cn, dirname, joinPath } from "@/shared/lib";
 import { highlightParts } from "../lib/highlight";
-import { emptySearch, useSearch } from "../model/search-store";
+import { emptySearch, isStale, useSearch } from "../model/search-store";
 
 /** How long typing pauses before the search runs by itself. */
 const TYPING_PAUSE_MS = 250;
@@ -65,16 +65,15 @@ export function SearchPanel({ repo, focusKey }: { repo: Repo; focusKey: number }
     input.current?.select();
   }, [focusKey]);
 
-  // Search by itself a moment after typing or flipping a switch stops.
-  const first = useRef(true);
+  // Search by itself a moment after typing or flipping a switch stops, and when the panel
+  // comes back with a query that was typed but never searched (the view was switched meanwhile).
+  const stale = isStale(state);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
-    const timer = setTimeout(() => void run(repo.path), TYPING_PAUSE_MS);
-    return () => clearTimeout(timer);
-  }, [query, options, repo.path, run]);
+    if (!stale) return;
+    timer.current = setTimeout(() => void run(repo.path), TYPING_PAUSE_MS);
+    return () => clearTimeout(timer.current);
+  }, [stale, query, options, repo.path, run]);
 
   const groups = useMemo(() => {
     const byPath = new Map<string, SearchMatch[]>();
@@ -107,8 +106,10 @@ export function SearchPanel({ repo, focusKey }: { repo: Repo; focusKey: number }
           value={query}
           onChange={(e) => patch(repo.path, { query: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === "Enter") {
+            if (e.key === "Enter" && !e.nativeEvent.isComposing) {
               e.preventDefault();
+              // Now, not after the pause; the pause's own search would only repeat it.
+              clearTimeout(timer.current);
               void run(repo.path);
             }
           }}

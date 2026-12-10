@@ -126,8 +126,8 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   const reveal = selected?.reveal;
   useEffect(() => {
     if (!selected || !reveal || !visible || preview || meta?.status !== "ready" || selected.seq === revealed.current) return;
-    revealed.current = selected.seq;
-    surface.current?.reveal(reveal.line, reveal.column);
+    // Counts as done only once the editor took it; the effect runs again when anything it reads changes.
+    if (surface.current?.reveal(reveal.line, reveal.column)) revealed.current = selected.seq;
   }, [selected, reveal, visible, preview, meta?.status, mode]);
 
   if (!path || !selected) {

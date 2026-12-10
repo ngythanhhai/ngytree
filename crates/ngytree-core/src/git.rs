@@ -52,7 +52,8 @@ pub struct GitStatus {
     pub staged_elsewhere: u32,
 }
 
-pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<Output> {
+/// A `git` command ready to run in `dir`, set up the way every call here runs it.
+pub(crate) fn git_command(dir: &Path, args: &[&str]) -> Result<Command> {
     // A missing folder also makes `Command` report NotFound, so check it first.
     if !dir.is_dir() {
         return Err(NgyError::NotFound(format!(
@@ -60,21 +61,28 @@ pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<Output> {
             dir.display()
         )));
     }
-    Command::new("git")
+    let mut command = Command::new("git");
+    command
         .arg("--no-optional-locks")
         .args(["-c", "core.quotepath=false"])
         .args(args)
         .current_dir(dir)
         .env("LC_ALL", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| match e.kind() {
-            std::io::ErrorKind::NotFound => {
-                NgyError::Git("git is not installed or not on PATH".into())
-            }
-            _ => NgyError::Git(e.to_string()),
-        })
+        .stdin(Stdio::null());
+    Ok(command)
+}
+
+/// Turns the error of starting git into ours.
+pub(crate) fn spawn_error(e: std::io::Error) -> NgyError {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => NgyError::Git("git is not installed or not on PATH".into()),
+        _ => NgyError::Git(e.to_string()),
+    }
+}
+
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<Output> {
+    git_command(dir, args)?.output().map_err(spawn_error)
 }
 
 pub(crate) fn stderr_of(out: &Output) -> String {

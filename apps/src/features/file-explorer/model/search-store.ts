@@ -49,10 +49,17 @@ export const useSearch = create<SearchState>((set, get) => ({
       patch(root, { status: "done", result, ran: { query, options } });
     } catch (e) {
       if (latest.get(root) !== id) return;
-      patch(root, { status: "error", error: errorMessage(e), result: null, ran: null });
+      // `ran` records what was tried, so the panel does not retry the same failing search by itself.
+      patch(root, { status: "error", error: errorMessage(e), result: null, ran: { query, options } });
     }
   },
 }));
+
+/** What is typed differs from what the results (or the failure) shown belong to. */
+export function isStale(s: RepoSearch): boolean {
+  if (!s.query) return s.ran !== null;
+  return !s.ran || s.ran.query !== s.query || JSON.stringify(s.ran.options) !== JSON.stringify(s.options);
+}
 
 export const searchOf = (root: string): RepoSearch => useSearch.getState().byRoot[root] ?? EMPTY;
 export const emptySearch = EMPTY;

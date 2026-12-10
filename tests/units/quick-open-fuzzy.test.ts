@@ -18,9 +18,8 @@ describe("fuzzyScore", () => {
     const inFolder = fuzzyScore("file", "file-explorer/x.ts")!;
     const scattered = fuzzyScore("ftb", "a/FileTab.tsx")!;
     expect(prefix).toBeGreaterThan(inName);
-    expect(inName).toBeGreaterThan(inFolder - 1000);
-    expect(prefix).toBeGreaterThan(scattered);
-    expect(inName).toBeGreaterThan(scattered);
+    expect(inName).toBeGreaterThan(inFolder);
+    expect(inFolder).toBeGreaterThan(scattered);
   });
 
   it("returns null when the letters do not appear in order", () => {

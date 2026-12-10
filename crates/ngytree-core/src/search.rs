@@ -4,11 +4,13 @@
 //! `.git`, and includes untracked files. Outside a git repository it is not offered;
 //! listing files falls back to a walk of the folder.
 
-use crate::git::{git, stderr_of};
+use crate::git::{git, git_command, spawn_error};
 use ngytree_shared::{NgyError, Result};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
+use std::process::Stdio;
 
 /// Most matches a search returns; `truncated` says there were more.
 pub const MAX_MATCHES: usize = 1000;
@@ -72,56 +74,48 @@ fn window(line: &str, column: usize) -> String {
     out
 }
 
-/// Parses `git grep -z -n --column` output: `path NUL line NUL column NUL text` per line.
-fn parse_grep(stdout: &[u8]) -> SearchResult {
-    let mut result = SearchResult::default();
-    for record in stdout.split(|&b| b == b'\n') {
-        if record.is_empty() {
-            continue;
-        }
-        let mut parts = record.splitn(4, |&b| b == 0);
-        let (Some(path), Some(line), Some(column), Some(text)) =
-            (parts.next(), parts.next(), parts.next(), parts.next())
-        else {
-            continue;
-        };
-        let num = |b: &[u8]| String::from_utf8_lossy(b).parse::<u32>().ok();
-        let (Some(line), Some(byte_column)) = (num(line), num(column)) else {
-            continue;
-        };
-        if result.matches.len() >= MAX_MATCHES {
-            result.truncated = true;
-            break;
-        }
-        let text = String::from_utf8_lossy(text);
-        let text = text.trim_end_matches('\r');
-        // git counts the column in bytes of the line.
-        let column = text
-            .get(..(byte_column as usize).saturating_sub(1))
-            .or_else(|| {
-                let mut end = (byte_column as usize).saturating_sub(1).min(text.len());
-                while !text.is_char_boundary(end) {
-                    end -= 1;
-                }
-                text.get(..end)
-            })
-            .map_or(1, |prefix| prefix.chars().count() + 1);
-        result.matches.push(SearchMatch {
-            path: String::from_utf8_lossy(path).into_owned(),
-            line,
-            column: column as u32,
-            text: window(text, column),
-        });
-    }
-    result
+/// One `git grep -z -n --column` record: `path NUL line NUL column NUL text`.
+fn parse_record(record: &[u8]) -> Option<SearchMatch> {
+    let mut parts = record.splitn(4, |&b| b == 0);
+    let (path, line, column, text) = (parts.next()?, parts.next()?, parts.next()?, parts.next()?);
+    let num = |b: &[u8]| String::from_utf8_lossy(b).parse::<u32>().ok();
+    let (line, byte_column) = (num(line)?, num(column)? as usize);
+    let text = text.strip_suffix(b"\r").unwrap_or(text);
+    // git counts the column in bytes of the raw line, so cut before decoding: a line that is not
+    // UTF-8 changes length when decoded.
+    let prefix = String::from_utf8_lossy(&text[..byte_column.saturating_sub(1).min(text.len())])
+        .into_owned();
+    let text = String::from_utf8_lossy(text);
+    Some(SearchMatch {
+        path: String::from_utf8_lossy(path).into_owned(),
+        line,
+        // The editor counts UTF-16 units: a character outside the basic plane takes two.
+        column: prefix.encode_utf16().count() as u32 + 1,
+        text: window(&text, prefix.chars().count() + 1),
+    })
 }
 
 /// Finds `query` in the files of the git repository that holds `root` (limited to `root`).
+///
+/// Reads git's output as it comes and stops it after `MAX_MATCHES` hits, so a query that matches
+/// everywhere costs little.
 pub fn search_text(root: &Path, query: &str, options: SearchOptions) -> Result<SearchResult> {
     if query.is_empty() {
         return Ok(SearchResult::default());
     }
-    let mut args = vec!["grep", "-z", "-n", "--column", "-I", "--untracked"];
+    // The flags that fix the output format come first: the user's git config must not change it.
+    let mut args = vec![
+        "grep",
+        "--no-color",
+        "--no-heading",
+        "--no-break",
+        "--no-full-name",
+        "-z",
+        "-n",
+        "--column",
+        "-I",
+        "--untracked",
+    ];
     args.push(if options.regex { "-E" } else { "-F" });
     if !options.case_sensitive {
         args.push("-i");
@@ -130,13 +124,37 @@ pub fn search_text(root: &Path, query: &str, options: SearchOptions) -> Result<S
         args.push("-w");
     }
     args.extend(["-e", query, "--", "."]);
-    let out = git(root, &args)?;
-    match out.status.code() {
-        Some(0) => Ok(parse_grep(&out.stdout)),
-        // No match.
-        Some(1) => Ok(SearchResult::default()),
+    let mut child = git_command(root, &args)?
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(spawn_error)?;
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let mut result = SearchResult::default();
+    for record in BufReader::new(stdout).split(b'\n').map_while(|r| r.ok()) {
+        let Some(found) = parse_record(&record) else {
+            continue;
+        };
+        if result.matches.len() >= MAX_MATCHES {
+            result.truncated = true;
+            break;
+        }
+        result.matches.push(found);
+    }
+    if result.truncated {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ok(result);
+    }
+    let mut err = String::new();
+    if let Some(mut stderr) = child.stderr.take() {
+        let _ = stderr.read_to_string(&mut err);
+    }
+    let status = child.wait().map_err(spawn_error)?;
+    match status.code() {
+        Some(0) | Some(1) => Ok(result),
         _ => {
-            let err = stderr_of(&out);
+            let err = err.trim().to_string();
             if err.contains("not a git repository") {
                 Err(NgyError::Unsupported(
                     "Search needs a git repository".into(),
@@ -180,7 +198,13 @@ fn walk(dir: &Path, base: &Path, out: &mut Vec<String>) {
 /// Every file under `root` that a "Go to file" box can offer, relative to it: the files of the
 /// git repository without those `.gitignore` hides, or, outside one, a walk of the folder.
 pub fn list_files(root: &Path) -> Result<Vec<String>> {
-    let out = git(
+    let split = |out: &[u8]| -> Vec<String> {
+        out.split(|&b| b == 0)
+            .filter(|p| !p.is_empty())
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect()
+    };
+    let listed = git(
         root,
         &[
             "ls-files",
@@ -189,20 +213,30 @@ pub fn list_files(root: &Path) -> Result<Vec<String>> {
             "--others",
             "--exclude-standard",
         ],
-    )?;
-    let mut files: Vec<String> = if out.status.success() {
-        out.stdout
-            .split(|&b| b == 0)
-            .filter(|p| !p.is_empty())
-            .map(|p| String::from_utf8_lossy(p).into_owned())
+    )
+    .ok()
+    .filter(|out| out.status.success());
+    let mut files = match listed {
+        Some(out) => {
             // A tracked file deleted from disk is still in the index.
-            .filter(|p| root.join(p).is_file())
-            .take(MAX_FILES)
-            .collect()
-    } else {
-        let mut files = Vec::new();
-        walk(root, root, &mut files);
-        files
+            let deleted: std::collections::HashSet<String> =
+                git(root, &["ls-files", "-z", "--deleted"])
+                    .ok()
+                    .filter(|o| o.status.success())
+                    .map(|o| split(&o.stdout).into_iter().collect())
+                    .unwrap_or_default();
+            split(&out.stdout)
+                .into_iter()
+                .filter(|p| !deleted.contains(p))
+                .take(MAX_FILES)
+                .collect()
+        }
+        // Not a repository, or git is missing: walk the folder.
+        None => {
+            let mut files = Vec::new();
+            walk(root, root, &mut files);
+            files
+        }
     };
     files.sort();
     files.dedup();
@@ -339,6 +373,48 @@ mod tests {
             search_text(plain.path(), "x", SearchOptions::default()),
             Err(NgyError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn user_git_config_cannot_change_the_output_format() {
+        let d = repo();
+        let r = d.path();
+        for (key, value) in [
+            ("color.grep", "always"),
+            ("color.ui", "always"),
+            ("grep.heading", "true"),
+            ("grep.break", "true"),
+            ("grep.fullName", "true"),
+        ] {
+            run(r, &["config", key, value]);
+        }
+        // From a folder inside the repo, with grep.fullName set, paths must still be relative to it.
+        let r = search_text(&r.join("src"), "alpha", SearchOptions::default()).unwrap();
+        assert_eq!(paths(&r), [("a.ts", 1), ("a.ts", 2)]);
+    }
+
+    #[test]
+    fn counts_columns_the_way_the_editor_does() {
+        let d = tempdir().unwrap();
+        run(d.path(), &["init", "-q"]);
+        // A rocket is two UTF-16 units; "café" in Latin-1 has a byte that is not UTF-8.
+        fs::write(d.path().join("u.txt"), "🚀 alpha\n").unwrap();
+        fs::write(d.path().join("l.txt"), b"caf\xe9 alpha\n").unwrap();
+        let r = search_text(d.path(), "alpha", SearchOptions::default()).unwrap();
+        let col = |p: &str| r.matches.iter().find(|m| m.path == p).unwrap().column;
+        assert_eq!(col("u.txt"), 4);
+        assert_eq!(col("l.txt"), 6);
+    }
+
+    #[test]
+    fn stops_at_the_limit_and_says_so() {
+        let d = tempdir().unwrap();
+        run(d.path(), &["init", "-q"]);
+        let lines = "x\n".repeat(MAX_MATCHES + 50);
+        fs::write(d.path().join("many.txt"), lines).unwrap();
+        let r = search_text(d.path(), "x", SearchOptions::default()).unwrap();
+        assert_eq!(r.matches.len(), MAX_MATCHES);
+        assert!(r.truncated);
     }
 
     #[test]

@@ -23,6 +23,23 @@ describe("highlightParts", () => {
     expect(highlightParts("b1 b22", "b\\d+", { ...plain, regex: true }).filter((p) => p.hit).map((p) => p.text)).toEqual(["b1", "b22"]);
   });
 
+  it("knows non-ASCII letters when matching whole words", () => {
+    const word = { ...plain, whole_word: true };
+    expect(highlightParts("wörld wörlds", "wörld", word).filter((p) => p.hit)).toHaveLength(1);
+    // `$x` after a space is a word of its own; after a letter (b$x) it is not.
+    expect(highlightParts("a $x b$x", "$x", word).filter((p) => p.hit)).toHaveLength(1);
+    expect(highlightParts("héllo", "llo", word).filter((p) => p.hit)).toHaveLength(0);
+  });
+
+  it("skips highlighting a regex that repeats a repeated group", () => {
+    expect(highlightParts("aaaaaaaaaaaaaaaaaaaaaaaaaaaa!", "(a+)+b", { ...plain, regex: true })).toEqual([
+      { text: "aaaaaaaaaaaaaaaaaaaaaaaaaaaa!", hit: false },
+    ]);
+    expect(queryPattern("(a+)+", { ...plain, regex: true })).toBeNull();
+    expect(queryPattern("(ab)+", { ...plain, regex: true })).not.toBeNull();
+    expect(queryPattern("ab+c", { ...plain, regex: true })).not.toBeNull();
+  });
+
   it("returns the text as is for an empty or invalid query", () => {
     expect(highlightParts("abc", "", plain)).toEqual([{ text: "abc", hit: false }]);
     expect(highlightParts("a(b", "(", { ...plain, regex: true })).toEqual([{ text: "a(b", hit: false }]);
