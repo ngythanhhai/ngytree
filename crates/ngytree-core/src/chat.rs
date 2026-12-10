@@ -1012,13 +1012,14 @@ fn tagged<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 }
 
 /// The tag when `text` is a notice the agent wrapped in one, such as `<local-command-stdout>`.
-/// The agent's wrappers have a hyphenated lowercase name and a closing tag, which keeps a prompt
+/// The agent's wrappers have a lowercase name with a hyphen or underscore and a closing tag, which keeps a prompt
 /// that merely starts with `<` (`<Button /> is misaligned`, `<div> overflows`) from being taken for one.
 fn wrapper_tag(text: &str) -> Option<&str> {
     let rest = text.trim_start().strip_prefix('<')?;
-    let end = rest.find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))?;
+    let end = rest
+        .find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_'))?;
     let tag = &rest[..end];
-    let named = tag.contains('-') && tag.starts_with(|c: char| c.is_ascii_lowercase());
+    let named = tag.contains(['-', '_']) && tag.starts_with(|c: char| c.is_ascii_lowercase());
     let opened = rest[end..].starts_with(['>', ' ', '\n', '\t']);
     (named && opened && text.contains(&format!("</{tag}>"))).then_some(tag)
 }
@@ -1305,6 +1306,10 @@ mod tests {
             prompt("p3", "<my-widget> never renders"),
             prompt("n1", "<local-command-stdout>done</local-command-stdout>"),
             prompt("n2", "<task-notification>\nfinished\n</task-notification>"),
+            prompt(
+                "n3",
+                "<ide_opened_file>The user opened a.ts</ide_opened_file>",
+            ),
         ]
         .concat();
         let parsed = parse_transcript(&text, false).unwrap();

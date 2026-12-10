@@ -224,6 +224,19 @@ describe("changes made on disk", () => {
     expect(readFile).toHaveBeenCalledTimes(reads);
   });
 
+  it("keeps edits made while the read of a binary replacement was in flight", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/bin2.txt");
+    fileStamp.mockResolvedValue({ size: 900, modified: 5000 });
+    readFile.mockImplementationOnce(async () => {
+      edit("/r/bin2.txt", "mine");
+      return { kind: "binary", size: 900, modified: 5000 };
+    });
+    await refreshDocument("/r/bin2.txt");
+    expect(getModel("/r/bin2.txt")?.getValue()).toBe("mine");
+    expect(meta("/r/bin2.txt")).toMatchObject({ dirty: true, changedOnDisk: true });
+  });
+
   it("keeps unsaved edits and flags the file when it changed on disk", async () => {
     readFile.mockResolvedValueOnce(text("old"));
     await loadDocument("/r", "/r/m.txt");

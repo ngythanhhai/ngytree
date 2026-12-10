@@ -276,14 +276,14 @@ export async function refreshDocument(path: string): Promise<void> {
     }
     const content = await readFile(doc.root, path, doc.encoding);
     if (!current()) return;
-    if (content.kind !== "text") {
-      // Now binary or too large: show it as that, instead of the old text and a read on every check.
-      void loadDocument(doc.root, path, { force: true });
-      return;
-    }
     // Edits made while the read was in flight win.
     if (isDirty(doc)) {
       markChangedOnDisk(path, doc);
+      return;
+    }
+    if (content.kind !== "text") {
+      // Now binary or too large: show it as that, instead of the old text and a read on every check.
+      void loadDocument(doc.root, path, { force: true });
       return;
     }
     const same = content.text.replace(/\r\n/g, "\n") === doc.model.getValue().replace(/\r\n/g, "\n");
