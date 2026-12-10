@@ -9,8 +9,8 @@ import { EntryMark, entryLabel } from "./EntryMark";
 /** Entries shown at first, and added by each "Show earlier". */
 const PAGE = 30;
 /** Rows of the first reveal appear one after another, this far apart, up to a cap. */
-const STAGGER_MS = 22;
-const STAGGER_STEPS = 16;
+const STAGGER_MS = 32;
+const STAGGER_STEPS = 14;
 
 const Row = memo(function Row({
   entry,
@@ -30,7 +30,7 @@ const Row = memo(function Row({
 
   return (
     <li
-      className="group/row relative animate-in duration-300 fill-mode-both fade-in-0 slide-in-from-left-1 motion-reduce:animate-none"
+      className="group/row relative animate-in duration-[380ms] fill-mode-both fade-in-0 slide-in-from-left-1 motion-reduce:animate-none"
       style={delay ? { animationDelay: `${delay}ms` } : undefined}
     >
       {/* Centred on the 1px rail, level with the first line of text. */}
