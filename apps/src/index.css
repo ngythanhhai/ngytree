@@ -86,6 +86,14 @@
   body {
     @apply overflow-hidden bg-background font-sans text-[13px] text-foreground antialiased select-none;
   }
+  /*
+   * overflow-hidden still lets code scroll the page. WebKit reveals a focused element by
+   * scrolling it (Monaco focuses its textarea without preventScroll and restores only
+   * scrollTop), which left the whole shell shifted sideways. clip makes it unscrollable.
+   */
+  #root {
+    @apply overflow-clip;
+  }
   button {
     @apply cursor-default;
   }
