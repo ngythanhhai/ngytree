@@ -1,5 +1,5 @@
 import { PlusIcon, TerminalSquareIcon } from "lucide-react";
-import { startSession, useSessions } from "@/entities/session";
+import { NewSessionMenu, useSessions } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { Button } from "@/shared/ui/button";
 import { TerminalView } from "./TerminalView";
@@ -26,9 +26,14 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground">
           <TerminalSquareIcon className="size-8 text-dim" />
           <p>No terminal in {repo.name}</p>
-          <Button size="sm" onClick={() => void startSession(repo.id, repo.path)}>
-            <PlusIcon /> New session
-          </Button>
+          <NewSessionMenu
+            repo={repo}
+            trigger={
+              <Button size="sm">
+                <PlusIcon /> New terminal
+              </Button>
+            }
+          />
         </div>
       )}
     </div>

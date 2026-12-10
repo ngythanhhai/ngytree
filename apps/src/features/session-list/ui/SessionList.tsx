@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
 import { ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
-import { closeSession, sessionName, startSession, useSessions, type Session } from "@/entities/session";
+import { closeSession, NewSessionMenu, sessionName, useSessions, type Session } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { cn } from "@/shared/lib";
 import { Collapse, ErrorBoundary } from "@/shared/ui";
@@ -116,18 +116,21 @@ export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => vo
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex h-9 shrink-0 items-center justify-between border-b px-3">
         <span className="font-medium">Sessions</span>
-        <button
-          type="button"
-          title="New session (⌘T)"
-          aria-label="New session"
-          onClick={() => {
-            void startSession(repo.id, repo.path);
-            onSelect();
-          }}
-          className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
-        >
-          <PlusIcon className="size-4" />
-        </button>
+        <NewSessionMenu
+          repo={repo}
+          align="end"
+          onStarted={onSelect}
+          trigger={
+            <button
+              type="button"
+              title="New terminal or agent"
+              aria-label="New terminal or agent"
+              className="grid size-6 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground data-popup-open:bg-accent data-popup-open:text-foreground"
+            >
+              <PlusIcon className="size-4" />
+            </button>
+          }
+        />
       </div>
       <ul className="min-h-0 flex-1 overflow-y-auto p-1.5">
         {sessions.map((s) => (

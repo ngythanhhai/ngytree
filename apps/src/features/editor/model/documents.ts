@@ -137,6 +137,16 @@ export async function loadDocument(root: string, path: string, opts: { encoding?
   }
 }
 
+/** Forgets an open file: its editor model, unsaved edits included, and its committed copy. */
+export function closeDocument(path: string) {
+  requests.delete(path);
+  drop(path);
+  const head = heads.get(path);
+  heads.delete(path);
+  if (head) disposeModel(head);
+  useDocs.getState().drop(path);
+}
+
 /** Re-reads a file that changed on disk, but never over unsaved edits. */
 export async function refreshDocument(path: string) {
   const doc = docs.get(path);

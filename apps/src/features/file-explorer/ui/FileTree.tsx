@@ -11,7 +11,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu";
-import { FileTypeIcon } from "../lib/file-icon";
+import { FileTypeIcon } from "@/entities/file";
 import type { Tree } from "../model/useTree";
 import { CreateRow } from "./CreateRow";
 

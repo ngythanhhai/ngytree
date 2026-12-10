@@ -12,6 +12,7 @@ import { useActiveRepo, useGitPolling, useRepos } from "@/entities/repo";
 import { startSession, useSessions } from "@/entities/session";
 import { cn, usePanelWidth } from "@/shared/lib";
 import { ErrorBoundary, ResizeHandle } from "@/shared/ui";
+import { requestCloseFile } from "../model/close-file";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
 import { EmptyState } from "./EmptyState";
@@ -49,9 +50,13 @@ export function WorkspacePage() {
     seen.current = now;
     if (now.repoId === before.repoId && now.seq !== undefined && now.seq !== before.seq) setTab("file");
   }, [repo?.id, selection?.seq]);
+  // The file row only exists while a file is open; with none, the terminal shows.
+  const view: Tab = tab === "file" && selection?.path ? "file" : "terminal";
+  const tabRef = useRef(view);
+  tabRef.current = view;
   useEffect(() => {
-    if (tab === "file") setFileTabUsed(true);
-  }, [tab]);
+    if (view === "file") setFileTabUsed(true);
+  }, [view]);
 
   // Every repo gets a terminal the first time it is shown.
   useEffect(() => {
@@ -78,6 +83,11 @@ export function WorkspacePage() {
       openFolder: () => void openRepoFolder(),
       showTerminal: () => setTab("terminal"),
       showFile: () => setTab("file"),
+      closeTab: () => {
+        // Only file tabs: Cmd+W closing a terminal would kill a running agent by accident.
+        const shown = repo ? useSelection.getState().byRoot[repo.path]?.path : undefined;
+        if (repo && shown && tabRef.current === "file") requestCloseFile(repo.path, shown);
+      },
       previousRepo: () => step(-1),
       nextRepo: () => step(1),
     };
@@ -99,15 +109,15 @@ export function WorkspacePage() {
           </aside>
 
           <main className="flex min-w-0 flex-1 flex-col">
-            <CenterTabs repo={repo} tab={tab} onChange={setTab} />
+            <CenterTabs repo={repo} tab={view} onChange={setTab} />
             <div className="relative min-h-0 flex-1">
-              <div className={cn("absolute inset-0", tab !== "terminal" && "invisible")}>
-                <TerminalHost repo={repo} visible={tab === "terminal"} />
+              <div className={cn("absolute inset-0", view !== "terminal" && "invisible")}>
+                <TerminalHost repo={repo} visible={view === "terminal"} />
               </div>
               {fileTabUsed && (
-                <div className={cn("absolute inset-0", tab !== "file" && "invisible")}>
+                <div className={cn("absolute inset-0", view !== "file" && "invisible")}>
                   <Suspense fallback={null}>
-                    <FileTab repo={repo} visible={tab === "file"} />
+                    <FileTab repo={repo} visible={view === "file"} />
                   </Suspense>
                 </div>
               )}
@@ -123,7 +133,7 @@ export function WorkspacePage() {
           </aside>
         </div>
       )}
-      <StatusBar repo={repo} showFile={tab === "file"} />
+      <StatusBar repo={repo} showFile={view === "file"} />
     </div>
   );
 }

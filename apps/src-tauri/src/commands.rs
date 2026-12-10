@@ -140,13 +140,26 @@ type Sessions<'a> = State<'a, Arc<SessionManager>>;
 
 // Session commands also run off the main thread: a PTY write can block when the
 // child is not reading, and must not freeze the window.
+/// The command each agent the "+" menu offers is started with. Only these
+/// names are accepted, so the webview cannot run an arbitrary command line.
+fn agent_command(agent: &str) -> Result<&'static str> {
+    match agent {
+        "claude" => Ok("claude"),
+        "codex" => Ok("codex"),
+        "agy" => Ok("agy"),
+        other => Err(NgyError::InvalidInput(format!("Unknown agent {other}"))),
+    }
+}
+
 #[tauri::command]
 pub async fn session_spawn(
     sessions: Sessions<'_>,
     cwd: String,
     cols: u16,
     rows: u16,
+    agent: Option<String>,
 ) -> Result<SessionId> {
+    let command = agent.as_deref().map(agent_command).transpose()?;
     let sessions = Arc::clone(&sessions);
     blocking(move || {
         sessions.spawn(SpawnOptions {
@@ -155,6 +168,7 @@ pub async fn session_spawn(
             rows,
             program: None,
             args: None,
+            command: command.map(str::to_string),
         })
     })
     .await

@@ -30,3 +30,11 @@ export const FileTab = lazy(load);
 export function preloadEditor(): void {
   void load().catch(() => {});
 }
+
+/**
+ * Forgets an open file's editor model, unsaved edits included. The module is
+ * imported lazily: a static import would pull Monaco into the main bundle.
+ */
+export function closeDocument(path: string): void {
+  void import("./model/documents").then((m) => m.closeDocument(path)).catch(() => {});
+}

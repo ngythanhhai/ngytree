@@ -16,6 +16,7 @@ describe("matchShortcut on macOS", () => {
     expect(matchShortcut(key("KeyO", { metaKey: true }), true)).toBe("openFolder");
     expect(matchShortcut(key("Digit1", { metaKey: true }), true)).toBe("showTerminal");
     expect(matchShortcut(key("Digit2", { metaKey: true }), true)).toBe("showFile");
+    expect(matchShortcut(key("KeyW", { metaKey: true }), true)).toBe("closeTab");
   });
 
   it("leaves Ctrl keys to the shell", () => {

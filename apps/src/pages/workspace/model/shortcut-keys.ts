@@ -3,6 +3,7 @@ export type ShortcutAction =
   | "openFolder"
   | "showTerminal"
   | "showFile"
+  | "closeTab"
   | "previousRepo"
   | "nextRepo";
 
@@ -29,6 +30,8 @@ export function matchShortcut(e: KeyInfo, isMac: boolean): ShortcutAction | null
       return plain ? "showTerminal" : null;
     case "Digit2":
       return plain ? "showFile" : null;
+    case "KeyW":
+      return plain ? "closeTab" : null;
     case "BracketLeft":
       return e.shiftKey ? "previousRepo" : null;
     case "BracketRight":

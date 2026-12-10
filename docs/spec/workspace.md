@@ -20,7 +20,11 @@ A window holds several repos. Each repo has its own file tree and its own termin
 
 - **Repo bar**: one tab per opened folder; `+` opens a folder picker. The list is remembered.
 - **Left sidebar**: `Files` is the folder tree (lazy, right-click to create a file or folder). `Changes` lists files git reports as changed.
-- **Center**: two tabs, `Terminal` (the selected session) and `File`. Clicking a file selects the `File` tab.
+- **Center**: tabs in two rows above one view.
+  - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
+  - File row, only while a file is open: one tab per open file, in the order opened. Opening a file that is already open shows its tab. A file with unsaved edits shows a dot; closing it asks first.
+  - Each tab has `×` (also middle click). Closing the shown file shows the tab to its right, else to its left. With no file open, the view goes back to the terminal.
+  - The view shows the current tab of the row used last; that tab gets the accent bar.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
   - When Claude Code runs in a session, clicking the session (or its chevron) opens the chat as a timeline below it; clicking the selected session again closes it. The timeline shows one short line per prompt (filled dot), reply (hollow dot), tool call or `!` shell command (square). The latest 30 show first; "Show earlier" adds more. Commands have a copy button.
   - Clicking a line opens it in full in a dialog: Markdown rendered, every code block and command with a copy button, `←` / `→` to step through the chat.
@@ -38,9 +42,10 @@ A window holds several repos. Each repo has its own file tree and its own termin
 
 | Keys (macOS) | Action |
 |---|---|
-| `⌘T` | New terminal session in the current repo |
+| `⌘T` | New terminal in the current repo (other kinds from the `+` menu) |
 | `⌘O` | Open a folder as a repo |
-| `⌘1` / `⌘2` | Terminal tab / File tab |
+| `⌘1` / `⌘2` | Show the current terminal / the current file |
+| `⌘W` | Close the file tab on screen (terminal tabs close with `×` only, so an agent is never closed by accident) |
 | `⌘⇧[` / `⌘⇧]` | Previous / next repo |
 | `⌘S` | Save (in the editor) |
 | `⌘F` / `⌥⌘F` | Find / find and replace (Monaco, regex supported) |
