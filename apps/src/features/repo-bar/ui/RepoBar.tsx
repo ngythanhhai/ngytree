@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
+import { unsavedFilesOf } from "@/entities/file";
 import { useRepos, type Repo } from "@/entities/repo";
-import { closeRepoSessions, useSessions } from "@/entities/session";
-import { cn } from "@/shared/lib";
+import { useSessions } from "@/entities/session";
+import { basename, cn } from "@/shared/lib";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,19 +53,24 @@ function RepoTab({ repo, active, unread, onClose }: { repo: Repo; active: boolea
   );
 }
 
-/** The top bar: one tab per repo, "+" to open a folder, and `actions` at the right end. */
-export function RepoBar({ actions }: { actions?: React.ReactNode }) {
+/** Names of the repo's files with unsaved edits. Read when asked, so typing does not re-render the bar. */
+const unsavedOf = (repo: Repo) => unsavedFilesOf(repo.path).map(basename);
+
+/**
+ * The top bar: one tab per repo, "+" to open a folder, and `actions` at the right end.
+ * Closing a repo asks first when it has sessions or unsaved files; `onClose` does the closing.
+ */
+export function RepoBar({ actions, onClose }: { actions?: React.ReactNode; onClose: (repo: Repo) => void }) {
   const repos = useRepos((s) => s.repos);
   const activeId = useRepos((s) => s.activeId);
-  const remove = useRepos((s) => s.remove);
   const sessions = useSessions((s) => s.sessions);
-  const [closing, setClosing] = useState<Repo | null>(null);
+  const [closing, setClosing] = useState<{ repo: Repo; sessions: number; unsaved: string[] } | null>(null);
 
-  const countOf = (repo: Repo) => sessions.filter((s) => s.repoId === repo.id).length;
-
-  const close = (repo: Repo) => {
-    closeRepoSessions(repo.id);
-    remove(repo.id);
+  const requestClose = (repo: Repo) => {
+    const count = sessions.filter((s) => s.repoId === repo.id).length;
+    const unsaved = unsavedOf(repo);
+    if (count > 0 || unsaved.length > 0) setClosing({ repo, sessions: count, unsaved });
+    else onClose(repo);
   };
 
   return (
@@ -76,7 +82,7 @@ export function RepoBar({ actions }: { actions?: React.ReactNode }) {
             repo={repo}
             active={repo.id === activeId}
             unread={sessions.some((s) => s.repoId === repo.id && s.unread)}
-            onClose={() => (countOf(repo) > 0 ? setClosing(repo) : close(repo))}
+            onClose={() => requestClose(repo)}
           />
         ))}
       </div>
@@ -94,20 +100,21 @@ export function RepoBar({ actions }: { actions?: React.ReactNode }) {
       <AlertDialog open={closing !== null} onOpenChange={(open) => !open && setClosing(null)}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Close {closing?.name}?</AlertDialogTitle>
+            <AlertDialogTitle>Close {closing?.repo.name}?</AlertDialogTitle>
             <AlertDialogDescription>
-              Its {closing ? countOf(closing) : 0} terminal session(s) will end. Anything running in them stops.
+              {!!closing?.sessions && <>Its {closing.sessions} terminal session(s) will end. Anything running in them stops. </>}
+              {!!closing?.unsaved.length && <>Unsaved changes in {closing.unsaved.join(", ")} will be lost.</>}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep open</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (closing) close(closing);
+                if (closing) onClose(closing.repo);
                 setClosing(null);
               }}
             >
-              Close repo
+              {closing?.unsaved.length ? "Discard and close" : "Close repo"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

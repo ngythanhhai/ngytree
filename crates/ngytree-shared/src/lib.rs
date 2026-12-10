@@ -17,6 +17,8 @@ pub enum NgyError {
     Io(String),
     Git(String),
     Session(String),
+    /// The file changed on disk since the caller read it.
+    Conflict(String),
 }
 
 impl NgyError {
@@ -29,7 +31,8 @@ impl NgyError {
             | Self::Unsupported(m)
             | Self::Io(m)
             | Self::Git(m)
-            | Self::Session(m) => m,
+            | Self::Session(m)
+            | Self::Conflict(m) => m,
         }
     }
 

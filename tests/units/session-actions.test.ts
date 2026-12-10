@@ -5,7 +5,13 @@ const { spawn, kill, order, terminals } = vi.hoisted(() => ({
   kill: vi.fn((_id: number) => Promise.resolve()),
   order: [] as string[],
   // xterm needs a DOM; the actions only need to create and dispose terminals.
-  terminals: { createTerminal: vi.fn(), disposeTerminal: vi.fn(), getTerminal: vi.fn(), writeOutput: vi.fn() },
+  terminals: {
+    createTerminal: vi.fn(),
+    disposeTerminal: vi.fn(),
+    getTerminal: vi.fn(),
+    writeOutput: vi.fn(),
+    forgetEnded: vi.fn((_id: number) => false),
+  },
 }));
 
 vi.mock("@/entities/session/api/pty", () => ({

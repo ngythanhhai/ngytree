@@ -19,6 +19,27 @@ pub struct DirEntryInfo {
     pub is_symlink: bool,
 }
 
+/// Size and modification time of a file. Two equal stamps mean the file is
+/// very likely unchanged, without reading it.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+pub struct FileStamp {
+    pub size: u64,
+    /// Milliseconds since the Unix epoch.
+    pub modified: u64,
+}
+
+fn stamp_of(meta: &fs::Metadata) -> FileStamp {
+    let modified = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+        .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX));
+    FileStamp {
+        size: meta.len(),
+        modified,
+    }
+}
+
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EntryKind {
@@ -96,21 +117,54 @@ pub fn read_file(root: &Path, path: &Path, encoding: Option<&str>) -> Result<Fil
         });
     }
     let bytes = fs::read(&resolved).map_err(|e| NgyError::from_io(path, &e))?;
-    encoding::decode(&bytes, encoding)
+    let mut content = encoding::decode(&bytes, encoding)?;
+    if let FileContent::Text(text) = &mut content {
+        text.modified = Some(stamp_of(&meta).modified);
+    }
+    Ok(content)
 }
 
-/// Overwrites an existing file with `text` encoded as `encoding`.
-pub fn write_file(root: &Path, path: &Path, text: &str, encoding: &str, bom: bool) -> Result<()> {
+/// The stamp of a file, or `None` when it does not exist (any more).
+pub fn stamp(root: &Path, path: &Path) -> Result<Option<FileStamp>> {
+    let resolved = match resolve_existing(root, path) {
+        Ok(p) => p,
+        Err(NgyError::NotFound(_)) => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let meta = fs::metadata(&resolved).map_err(|e| NgyError::from_io(path, &e))?;
+    Ok(meta.is_file().then(|| stamp_of(&meta)))
+}
+
+/// Overwrites an existing file with `text` encoded as `encoding`, and returns
+/// its new stamp. With `expected`, refuses with [`NgyError::Conflict`] when the
+/// file no longer has that stamp: someone else changed it since it was read.
+pub fn write_file(
+    root: &Path,
+    path: &Path,
+    text: &str,
+    encoding: &str,
+    bom: bool,
+    expected: Option<FileStamp>,
+) -> Result<FileStamp> {
     let resolved = resolve_existing(root, path)?;
-    if !resolved.is_file() {
+    let meta = fs::metadata(&resolved).map_err(|e| NgyError::from_io(path, &e))?;
+    if !meta.is_file() {
         return Err(NgyError::InvalidInput(format!(
             "{} is not a file",
             path.display()
         )));
     }
+    if expected.is_some_and(|want| want != stamp_of(&meta)) {
+        return Err(NgyError::Conflict(format!(
+            "{} changed on disk since it was opened",
+            path.display()
+        )));
+    }
     // Encode first so a failure leaves the file untouched.
     let bytes = encoding::encode(text, encoding, bom)?;
-    write_atomic(&resolved, &bytes).map_err(|e| NgyError::from_io(path, &e))
+    write_atomic(&resolved, &bytes).map_err(|e| NgyError::from_io(path, &e))?;
+    let meta = fs::metadata(&resolved).map_err(|e| NgyError::from_io(path, &e))?;
+    Ok(stamp_of(&meta))
 }
 
 fn validate_segments(name: &str) -> Result<Vec<&str>> {
@@ -352,7 +406,7 @@ mod tests {
         let r = d.path();
         let f = r.join("jp.txt");
         fs::write(&f, "").unwrap();
-        write_file(r, &f, "行1\r\n行2\r\n", "Shift_JIS", false).unwrap();
+        write_file(r, &f, "行1\r\n行2\r\n", "Shift_JIS", false, None).unwrap();
         assert_eq!(
             text(read_file(r, &f, Some("Shift_JIS")).unwrap()),
             "行1\r\n行2\r\n"
@@ -365,7 +419,7 @@ mod tests {
         let r = d.path();
         let f = r.join("a.txt");
         fs::write(&f, "keep").unwrap();
-        assert!(write_file(r, &f, "😀", "Shift_JIS", false).is_err());
+        assert!(write_file(r, &f, "😀", "Shift_JIS", false, None).is_err());
         assert_eq!(fs::read_to_string(&f).unwrap(), "keep");
     }
 
@@ -380,7 +434,7 @@ mod tests {
             use std::os::unix::fs::PermissionsExt;
             fs::set_permissions(&f, fs::Permissions::from_mode(0o640)).unwrap();
         }
-        write_file(r, &f, "new content", "UTF-8", false).unwrap();
+        write_file(r, &f, "new content", "UTF-8", false, None).unwrap();
         assert_eq!(fs::read_to_string(&f).unwrap(), "new content");
         #[cfg(unix)]
         {
@@ -427,12 +481,54 @@ mod tests {
         ));
     }
 
+    fn stamp_of_text(c: FileContent) -> FileStamp {
+        match c {
+            FileContent::Text(t) => FileStamp {
+                size: t.size,
+                modified: t.modified.expect("a file read has a modified time"),
+            },
+            other => panic!("expected text, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn write_refuses_when_the_file_changed_since_it_was_read() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        let f = r.join("a.txt");
+        fs::write(&f, "v1").unwrap();
+        let read = stamp_of_text(read_file(r, &f, None).unwrap());
+        assert_eq!(stamp(r, &f).unwrap(), Some(read));
+
+        // Someone else rewrites the file: the size differs, so the stamp does too.
+        fs::write(&f, "changed elsewhere").unwrap();
+        assert!(matches!(
+            write_file(r, &f, "mine", "UTF-8", false, Some(read)),
+            Err(NgyError::Conflict(_))
+        ));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "changed elsewhere");
+
+        // Saving against the current stamp works and returns the new one.
+        let now = stamp(r, &f).unwrap().unwrap();
+        let after = write_file(r, &f, "mine", "UTF-8", false, Some(now)).unwrap();
+        assert_eq!(fs::read_to_string(&f).unwrap(), "mine");
+        assert_eq!(stamp(r, &f).unwrap(), Some(after));
+    }
+
+    #[test]
+    fn stamp_of_a_missing_file_is_none() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        assert_eq!(stamp(r, &r.join("gone.txt")).unwrap(), None);
+        assert_eq!(stamp(r, r).unwrap(), None);
+    }
+
     #[test]
     fn write_requires_an_existing_file() {
         let d = tempdir().unwrap();
         let r = d.path();
         assert!(matches!(
-            write_file(r, &r.join("nope.txt"), "x", "UTF-8", false),
+            write_file(r, &r.join("nope.txt"), "x", "UTF-8", false, None),
             Err(NgyError::NotFound(_))
         ));
     }

@@ -8,7 +8,9 @@ export type NgyErrorKind =
   | "unsupported"
   | "io"
   | "git"
-  | "session";
+  | "session"
+  /** The file changed on disk since it was read. */
+  | "conflict";
 
 /** The error shape every backend command rejects with. */
 export interface NgyError {
