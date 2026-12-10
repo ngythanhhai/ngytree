@@ -3,7 +3,7 @@ import { PlusIcon, XIcon } from "lucide-react";
 import { FileTypeIcon, useDocs, useSelection } from "@/entities/file";
 import type { Repo } from "@/entities/repo";
 import { closeSession, NewSessionMenu, SessionIcon, sessionName, useSessions, type Session } from "@/entities/session";
-import { basename, cn, dirname, relativeTo } from "@/shared/lib";
+import { basename, cn, dirname, relativeTo, useReorder } from "@/shared/lib";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +33,10 @@ function TabItem({
   onSelect,
   onClose,
   closeLabel,
+  reorder,
+  dragging,
+  dropSide,
+  onMoveBy,
 }: {
   current: boolean;
   onScreen: boolean;
@@ -45,6 +49,14 @@ function TabItem({
   onSelect: () => void;
   onClose: () => void;
   closeLabel: string;
+  /** Drag handlers from `useReorder`. */
+  reorder: React.HTMLAttributes<HTMLDivElement>;
+  /** This tab is being dragged. */
+  dragging?: boolean;
+  /** The dragged tab would land on this side of this tab. */
+  dropSide?: "before" | "after";
+  /** Moves the tab one place left (-1) or right (1): Option+Shift+Arrow. */
+  onMoveBy: (delta: -1 | 1) => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -53,6 +65,7 @@ function TabItem({
 
   return (
     <div
+      {...reorder}
       ref={ref}
       role="tab"
       tabIndex={0}
@@ -64,13 +77,18 @@ function TabItem({
         if (e.button === 1) onClose();
       }}
       onKeyDown={(e) => {
-        if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+        if (e.target !== e.currentTarget) return;
+        if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
           onSelect();
+        } else if (e.altKey && e.shiftKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) {
+          e.preventDefault();
+          onMoveBy(e.key === "ArrowLeft" ? -1 : 1);
         }
       }}
       className={cn(
-        "group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2.5 text-[0.78125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
+        "group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2.5 text-[0.78125rem] outline-none select-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
+        dragging && "opacity-50",
         current && onScreen
           ? "bg-repo/15 text-foreground ring-1 ring-repo/45 ring-inset"
           : current
@@ -78,6 +96,12 @@ function TabItem({
             : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
+      {dropSide && (
+        <span
+          aria-hidden
+          className={cn("pointer-events-none absolute inset-y-0.5 w-0.5 rounded-full bg-repo", dropSide === "before" ? "-left-[3px]" : "-right-[3px]")}
+        />
+      )}
       {icon}
       <span className="min-w-0 truncate">{label}</span>
       {hint && <span className="min-w-0 shrink truncate text-[0.6875rem] text-dim">{hint}</span>}
@@ -103,9 +127,20 @@ function TabItem({
   );
 }
 
-function Row({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+function Row({
+  label,
+  className,
+  children,
+  ref,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+  ref?: React.Ref<HTMLDivElement>;
+}) {
   return (
     <div
+      ref={ref}
       role="tablist"
       aria-label={label}
       className={cn("flex shrink-0 items-center gap-1 overflow-x-auto bg-panel px-1.5 [scrollbar-width:none]", className)}
@@ -120,12 +155,19 @@ function TerminalRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean
   const activeId = useSessions((s) => s.activeByRepo[repo.id]);
   const setActive = useSessions((s) => s.setActive);
   const sessions = useMemo(() => all.filter((s: Session) => s.repoId === repo.id), [all, repo.id]);
+  const keys = useMemo(() => sessions.map((s) => String(s.id)), [sessions]);
+  const { rowRef, itemProps, dropState, moveBy } = useReorder(keys, (key, spot) =>
+    useSessions.getState().move(Number(key), Number(spot.target), spot.after),
+  );
 
   return (
-    <Row label="Terminals" className="h-9 py-1">
+    <Row label="Terminals" className="h-9 py-1" ref={rowRef}>
       {sessions.map((s) => (
         <TabItem
           key={s.id}
+          reorder={itemProps(String(s.id))}
+          {...dropState(String(s.id))}
+          onMoveBy={(delta) => moveBy(String(s.id), delta)}
           current={s.id === activeId}
           onScreen={onScreen}
           title={sessionName(s)}
@@ -169,6 +211,9 @@ function FileRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean; on
   const openFile = useSelection((s) => s.open);
   const docs = useDocs((s) => s.docs);
   const paths = useMemo(() => selection?.open ?? [], [selection]);
+  const { rowRef, itemProps, dropState, moveBy } = useReorder(paths, (key, spot) =>
+    useSelection.getState().move(repo.path, key, spot.target, spot.after),
+  );
   // Files that share a name also show their folder, so their tabs can be told apart.
   const shared = useMemo(() => {
     const seen = new Map<string, number>();
@@ -178,13 +223,16 @@ function FileRow({ repo, onScreen, onShow }: { repo: Repo; onScreen: boolean; on
 
   if (!paths.length) return null;
   return (
-    <Row label="Open files" className="h-8 border-t border-border/60 py-1">
+    <Row label="Open files" className="h-8 border-t border-border/60 py-1" ref={rowRef}>
       {paths.map((path) => {
         const name = basename(path);
         const dir = dirname(relativeTo(repo.path, path));
         return (
           <TabItem
             key={path}
+            reorder={itemProps(path)}
+            {...dropState(path)}
+            onMoveBy={(delta) => moveBy(path, delta)}
             current={path === selection?.path}
             onScreen={onScreen}
             title={relativeTo(repo.path, path)}

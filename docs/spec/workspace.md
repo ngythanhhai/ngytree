@@ -23,6 +23,7 @@ A window holds several repos. Each repo has its own file tree and its own termin
 - **Center**: tabs in two rows above one view.
   - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
   - File row, only while a file is open: one tab per open file, in the order opened. Opening a file that is already open shows its tab. A file with unsaved edits shows a dot; closing it asks first.
+  - Drag a tab sideways to move it within its row; a bar in the repo colour marks where it lands, and near an end the row scrolls. Escape cancels a drag. With a tab focused, `⌥⇧←` / `⌥⇧→` move it one place. Terminal order also sets the order in the sessions sidebar.
   - Each tab has `×` (also middle click). Closing the shown file shows the tab to its right, else to its left. With no file open, the view goes back to the terminal.
   - The view shows the current tab of the row used last; that tab is a box in the repo colour. The current tab of the other row is a grey box.
 - **Right sidebar**: terminal sessions of the current repo. A session starts in the repo folder. A dot marks output the user has not seen.
