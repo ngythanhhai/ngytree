@@ -315,6 +315,57 @@ pub fn rename_entry(root: &Path, path: &Path, new_name: &str) -> Result<String> 
     Ok(display.to_string_lossy().into_owned())
 }
 
+/// Moves a file or folder into the folder `dest_dir`, keeping its name. Never
+/// overwrites, and a folder cannot go into itself. Moving into the folder it is
+/// already in changes nothing. Returns the new path.
+pub fn move_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
+    let from = movable_entry(root, path)?;
+    let name = from
+        .file_name()
+        .ok_or_else(|| NgyError::InvalidInput(format!("{} has no name", path.display())))?;
+    let dest = resolve_existing(root, dest_dir)?;
+    if !fs::metadata(&dest).is_ok_and(|m| m.is_dir()) {
+        return Err(NgyError::InvalidInput(format!(
+            "{} is not a folder",
+            dest_dir.display()
+        )));
+    }
+    let root_canon = canonical_root(root)?;
+    let into_git = dest
+        .strip_prefix(&root_canon)
+        .is_ok_and(|rel| rel.components().any(|c| is_git_dir(c.as_os_str())));
+    if into_git {
+        return Err(NgyError::InvalidInput(
+            "Nothing can be moved into the .git folder".into(),
+        ));
+    }
+    let display = dest_dir.join(name);
+    let to = dest.join(name);
+    if to == from {
+        return Ok(display.to_string_lossy().into_owned());
+    }
+    // A symlink to a folder is moved as the link, so only a real folder can contain its destination.
+    if dest.starts_with(&from) && fs::symlink_metadata(&from).is_ok_and(|m| m.is_dir()) {
+        return Err(NgyError::InvalidInput(format!(
+            "{} cannot be moved into itself",
+            path.display()
+        )));
+    }
+    if fs::symlink_metadata(&to).is_ok() {
+        return Err(NgyError::AlreadyExists(format!(
+            "{} already exists",
+            display.display()
+        )));
+    }
+    rename_no_replace(&from, &to).map_err(|e| match e.kind() {
+        std::io::ErrorKind::AlreadyExists => {
+            NgyError::AlreadyExists(format!("{} already exists", display.display()))
+        }
+        _ => NgyError::from_io(path, &e),
+    })?;
+    Ok(display.to_string_lossy().into_owned())
+}
+
 /// `rename` that fails instead of replacing an entry created at `to` after the
 /// check above, as by an agent writing files at the same moment.
 #[cfg(target_os = "macos")]
@@ -648,6 +699,74 @@ mod tests {
     }
 
     #[cfg(unix)]
+    #[test]
+    fn moves_into_another_folder_without_overwriting() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("src/old")).unwrap();
+        fs::create_dir_all(r.join("lib")).unwrap();
+        fs::write(r.join("src/a.ts"), "a").unwrap();
+        fs::write(r.join("src/old/x.ts"), "x").unwrap();
+        fs::write(r.join("lib/a.ts"), "other").unwrap();
+
+        // A name already taken at the destination is refused, nothing is lost.
+        assert!(matches!(
+            move_entry(r, &r.join("src/a.ts"), &r.join("lib")),
+            Err(NgyError::AlreadyExists(_))
+        ));
+        assert_eq!(fs::read_to_string(r.join("src/a.ts")).unwrap(), "a");
+        assert_eq!(fs::read_to_string(r.join("lib/a.ts")).unwrap(), "other");
+
+        // A file moves; a folder moves with what is in it; the root takes entries too.
+        fs::remove_file(r.join("lib/a.ts")).unwrap();
+        let p = move_entry(r, &r.join("src/a.ts"), &r.join("lib")).unwrap();
+        assert_eq!(Path::new(&p), r.join("lib/a.ts"));
+        assert!(!r.join("src/a.ts").exists());
+        move_entry(r, &r.join("src/old"), r).unwrap();
+        assert!(r.join("old/x.ts").is_file());
+
+        // Into the folder it is already in: no change.
+        let same = move_entry(r, &r.join("lib/a.ts"), &r.join("lib")).unwrap();
+        assert_eq!(Path::new(&same), r.join("lib/a.ts"));
+        assert!(r.join("lib/a.ts").is_file());
+    }
+
+    #[test]
+    fn move_refuses_a_folder_into_itself_files_as_folders_and_places_outside() {
+        let d = tempdir().unwrap();
+        let outside = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("a/b")).unwrap();
+        fs::create_dir_all(r.join(".git")).unwrap();
+        fs::write(r.join("f.txt"), "f").unwrap();
+        for (from, to) in [("a", "a"), ("a", "a/b"), ("f.txt", "f.txt")] {
+            assert!(
+                matches!(
+                    move_entry(r, &r.join(from), &r.join(to)),
+                    Err(NgyError::InvalidInput(_))
+                ),
+                "{from} -> {to}"
+            );
+        }
+        assert!(matches!(
+            move_entry(r, &r.join("f.txt"), &r.join(".git")),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            move_entry(r, &r.join(".git"), &r.join("a")),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            move_entry(r, &r.join("f.txt"), outside.path()),
+            Err(NgyError::OutsideRoot(_))
+        ));
+        assert!(matches!(
+            move_entry(r, outside.path(), &r.join("a")),
+            Err(NgyError::OutsideRoot(_))
+        ));
+        assert!(r.join("f.txt").is_file() && r.join("a/b").is_dir());
+    }
+
     #[test]
     fn renames_a_symlink_not_its_target() {
         let d = tempdir().unwrap();

@@ -32,6 +32,10 @@ export const createEntry = (root: string, parent: string, name: string, kind: En
 export const renameEntry = (root: string, path: string, newName: string) =>
   call<string>("rename_entry", { root, path, newName });
 
+/** Moves a file or folder into another folder of the repo, keeping its name. Never overwrites. Resolves the new path. */
+export const moveEntry = (root: string, path: string, destDir: string) =>
+  call<string>("move_entry", { root, path, destDir });
+
 /** Moves a file or folder, with everything in it, to the Trash. */
 export const deleteEntry = (root: string, path: string) => call<void>("delete_entry", { root, path });
 

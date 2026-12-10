@@ -133,6 +133,19 @@ pub async fn rename_entry(root: String, path: String, new_name: String) -> Resul
         .await
 }
 
+/// Moves a file or folder into another folder of the repo; returns the new path.
+#[tauri::command]
+pub async fn move_entry(root: String, path: String, dest_dir: String) -> Result<String> {
+    blocking(move || {
+        ngyfs::move_entry(
+            &PathBuf::from(root),
+            &PathBuf::from(path),
+            &PathBuf::from(dest_dir),
+        )
+    })
+    .await
+}
+
 /// Moves a file or folder to the Trash.
 #[tauri::command]
 pub async fn delete_entry(root: String, path: String) -> Result<()> {
