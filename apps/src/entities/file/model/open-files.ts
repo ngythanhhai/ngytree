@@ -1,4 +1,5 @@
 import { useDocs } from "./documents";
+import { isAtOrUnder } from "./paths";
 import { useSelection } from "./selection";
 
 /**
@@ -12,6 +13,13 @@ export function openFilesOf(root: string): string[] {
     .filter((d) => d?.root === root)
     .map((d) => d!.path);
   return [...new Set([...tabs, ...docs])];
+}
+
+/** Open files with unsaved edits at `path` or inside the folder `path`. */
+export function unsavedFilesUnder(path: string): string[] {
+  return Object.values(useDocs.getState().docs)
+    .filter((d) => d?.dirty && isAtOrUnder(d.path, path))
+    .map((d) => d!.path);
 }
 
 /** The files of `openFilesOf(root)` with unsaved edits. */

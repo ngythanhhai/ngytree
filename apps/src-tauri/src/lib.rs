@@ -41,6 +41,8 @@ pub fn run() {
             commands::write_file,
             commands::file_stamp,
             commands::create_entry,
+            commands::rename_entry,
+            commands::delete_entry,
             commands::git_status,
             commands::git_head_file,
             commands::session_spawn,

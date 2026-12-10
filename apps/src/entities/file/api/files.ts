@@ -28,5 +28,12 @@ export const fileStamp = (root: string, path: string) => call<FileStamp | null>(
 export const createEntry = (root: string, parent: string, name: string, kind: EntryKind) =>
   call<string>("create_entry", { root, parent, name, kind });
 
+/** Renames a file or folder within its folder. Never overwrites. Resolves the new path. */
+export const renameEntry = (root: string, path: string, newName: string) =>
+  call<string>("rename_entry", { root, path, newName });
+
+/** Moves a file or folder, with everything in it, to the Trash. */
+export const deleteEntry = (root: string, path: string) => call<void>("delete_entry", { root, path });
+
 export const readHeadFile = (root: string, path: string, encoding?: string) =>
   call<FileContent | null>("git_head_file", { root, path, encoding: encoding ?? null });

@@ -65,6 +65,8 @@ vi.mock("@/entities/file/api/files", () => ({
   listEncodings: vi.fn(),
   listDir: vi.fn(),
   createEntry: vi.fn(),
+  renameEntry: vi.fn(),
+  deleteEntry: vi.fn(),
 }));
 vi.mock("@/entities/repo", () => ({ refreshGit: vi.fn() }));
 
@@ -77,6 +79,7 @@ import {
   loadHead,
   onModelRelease,
   refreshDocument,
+  renameDocuments,
   saveDocument,
 } from "@/features/editor/model/documents";
 
@@ -315,5 +318,47 @@ describe("picking up disk changes in place", () => {
     readFile.mockResolvedValueOnce(text("same", { modified: 6000 }));
     await refreshDocument("/r/t.txt");
     expect(meta("/r/t.txt")).toMatchObject({ dirty: false, changedOnDisk: false });
+  });
+});
+
+describe("renameDocuments", () => {
+  it("moves an open file to its new path with its unsaved edits", async () => {
+    readFile.mockResolvedValueOnce(text("old"));
+    await loadDocument("/r", "/r/rn/old.txt");
+    edit("/r/rn/old.txt", "mine");
+    const before = getModel("/r/rn/old.txt") as unknown as { disposed: boolean };
+    renameDocuments("/r/rn/old.txt", "/r/rn/new.txt");
+    expect(getModel("/r/rn/old.txt")).toBeUndefined();
+    expect(meta("/r/rn/old.txt")).toBeUndefined();
+    expect(before.disposed).toBe(true);
+    expect(getModel("/r/rn/new.txt")?.getValue()).toBe("mine");
+    expect(meta("/r/rn/new.txt")).toMatchObject({ root: "/r", status: "ready", dirty: true, encoding: "UTF-8" });
+    // Already open under the new path: no read from disk.
+    await loadDocument("/r", "/r/rn/new.txt");
+    expect(readFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("moves every open file inside a renamed folder, and keeps clean ones clean", async () => {
+    readFile.mockResolvedValueOnce(text("a")).mockResolvedValueOnce(text("b")).mockResolvedValueOnce(text("c"));
+    await loadDocument("/r", "/r/src/a.ts");
+    await loadDocument("/r", "/r/src/deep/b.ts");
+    await loadDocument("/r", "/r/srcx/c.ts");
+    renameDocuments("/r/src", "/r/lib");
+    expect(getModel("/r/lib/a.ts")?.getValue()).toBe("a");
+    expect(getModel("/r/lib/deep/b.ts")?.getValue()).toBe("b");
+    expect(meta("/r/lib/a.ts")?.dirty).toBe(false);
+    // A sibling whose name only starts the same is not inside the folder.
+    expect(getModel("/r/srcx/c.ts")?.getValue()).toBe("c");
+  });
+
+  it("drops a read of the old path still in flight", async () => {
+    let finish: (v: unknown) => void = () => {};
+    readFile.mockReturnValueOnce(new Promise((r) => (finish = r)));
+    const loading = loadDocument("/r", "/r/slow.txt");
+    renameDocuments("/r/slow.txt", "/r/fast.txt");
+    finish(text("late"));
+    await loading;
+    expect(getModel("/r/slow.txt")).toBeUndefined();
+    expect(meta("/r/slow.txt")).toBeUndefined();
   });
 });

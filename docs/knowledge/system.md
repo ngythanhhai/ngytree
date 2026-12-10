@@ -142,6 +142,8 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `file_stamp` | `root, path` | `{ size, modified }` (`modified` in ms since the epoch), or `null` when the file is gone |
 | `write_file` | `root, path, text, encoding, bom, expected?` | the new `{ size, modified }`. Fails instead of replacing unmappable characters. With `expected`, fails with `conflict` when the file no longer has that stamp |
 | `create_entry` | `root, parent, name, kind` (`file` or `dir`) | new path. `name` may contain `/`. Never overwrites |
+| `rename_entry` | `root, path, new_name` | new path. Same folder, one name (no `/`). Never overwrites; a case-only change is allowed. Refuses the repo root and `.git`. A symlink is renamed itself |
+| `delete_entry` | `root, path` | nothing. Moves the entry to the system Trash (macOS; elsewhere `unsupported`). Never deletes for good. Refuses the repo root and `.git` |
 | `git_status` | `root` | `{ is_repo, branch, detached, upstream, ahead, behind, entries[] }` |
 | `git_head_file` | `root, path, encoding?` | `FileContent` of the file at `HEAD`, or `null` |
 | `session_spawn` | `cwd, cols, rows, agent?` | session id (login shell in a PTY). `agent` is `claude`, `codex` or `agy`: the shell runs it first |

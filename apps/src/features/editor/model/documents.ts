@@ -1,4 +1,4 @@
-import { fileStamp, readFile, readHeadFile, useDocs, writeFile, type FileContent, type FileStamp } from "@/entities/file";
+import { fileStamp, isAtOrUnder, movedPath, readFile, readHeadFile, useDocs, writeFile, type FileContent, type FileStamp } from "@/entities/file";
 import { refreshGit } from "@/entities/repo";
 import { errorMessage, isNgyError, logWrite } from "@/shared/api";
 import { basename, toast } from "@/shared/lib";
@@ -193,6 +193,54 @@ export function closeDocument(path: string) {
   heads.delete(path);
   if (head) disposeModel(head);
   useDocs.getState().drop(path);
+}
+
+/** Makes a read of `path` still in flight land nowhere. */
+function forgetReads(path: string) {
+  const next = (requests.get(path) ?? 0) + 1;
+  requests.set(path, next);
+  settled.set(path, next);
+  closings.set(path, (closings.get(path) ?? 0) + 1);
+  const head = heads.get(path);
+  heads.delete(path);
+  if (head) disposeModel(head);
+}
+
+/**
+ * Follows a rename on disk: the open file `from`, or every open file inside
+ * the folder `from`, moves under `to` with its text, unsaved edits included.
+ * A Monaco model cannot change its path, so each gets a new model; undo
+ * history starts over. Files not loaded as text are dropped and reload.
+ */
+export function renameDocuments(from: string, to: string) {
+  const paths = new Set([...docs.keys(), ...Object.keys(useDocs.getState().docs)]);
+  for (const old of paths) {
+    if (!isAtOrUnder(old, from)) continue;
+    const next = movedPath(old, from, to);
+    const doc = docs.get(old);
+    const meta = useDocs.getState().docs[old];
+    forgetReads(old);
+    forgetReads(next);
+    drop(next);
+    useDocs.getState().drop(next);
+    docs.delete(old);
+    useDocs.getState().drop(old);
+    if (!doc) continue;
+    const dirty = isDirty(doc);
+    const model = monaco.editor.createModel(doc.model.getValue(), undefined, monaco.Uri.file(next));
+    model.onDidChangeContent(() => syncDirty(next));
+    disposeModel(doc.model);
+    // An edited file stays edited until saved under its new name.
+    docs.set(next, { ...doc, model, savedVersion: dirty ? -1 : model.getAlternativeVersionId() });
+    useDocs.getState().patch(next, {
+      ...meta,
+      root: doc.root,
+      status: "ready",
+      dirty,
+      eol: eolName(model),
+      language: model.getLanguageId(),
+    });
+  }
 }
 
 const refreshing = new Set<string>();

@@ -38,3 +38,12 @@ export function preloadEditor(): void {
 export function closeDocument(path: string): void {
   void import("./model/documents").then((m) => m.closeDocument(path)).catch(() => {});
 }
+
+/**
+ * Moves the open files at or under `from` to `to` after a rename on disk,
+ * unsaved edits included. Resolves once they have moved.
+ */
+export async function renameDocuments(from: string, to: string): Promise<void> {
+  const m = await import("./model/documents");
+  m.renameDocuments(from, to);
+}

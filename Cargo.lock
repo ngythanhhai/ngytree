@@ -2149,6 +2149,7 @@ dependencies = [
  "encoding_rs",
  "log",
  "ngytree-shared",
+ "objc2-foundation",
  "portable-pty",
  "serde",
  "serde_json",
