@@ -1011,6 +1011,18 @@ fn tagged<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
     Some(rest.split(&format!("</{tag}>")).next().unwrap_or(rest))
 }
 
+/// The tag when `text` is a notice the agent wrapped in one, such as `<local-command-stdout>`.
+/// The agent's wrappers have a hyphenated lowercase name and a closing tag, which keeps a prompt
+/// that merely starts with `<` (`<Button /> is misaligned`, `<div> overflows`) from being taken for one.
+fn wrapper_tag(text: &str) -> Option<&str> {
+    let rest = text.trim_start().strip_prefix('<')?;
+    let end = rest.find(|c: char| !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-'))?;
+    let tag = &rest[..end];
+    let named = tag.contains('-') && tag.starts_with(|c: char| c.is_ascii_lowercase());
+    let opened = rest[end..].starts_with(['>', ' ', '\n', '\t']);
+    (named && opened && text.contains(&format!("</{tag}>"))).then_some(tag)
+}
+
 /// Removes `<system-reminder>` blocks the agent adds to prompts.
 fn strip_reminders(text: &str) -> String {
     const OPEN: &str = "<system-reminder>";
@@ -1087,7 +1099,7 @@ fn user_entries(v: &Value, id: &str) -> Shape<Vec<ChatEntry>> {
             return Ok(vec![entry(EntryKind::User, line, None)]);
         }
         // Output of local commands and other wrapped notices are not the user's words.
-        if text.trim_start().starts_with('<') && tagged(text, "system-reminder").is_none() {
+        if wrapper_tag(text).is_some_and(|tag| tag != "system-reminder") {
             return Ok(Vec::new());
         }
         let text = strip_reminders(text);
@@ -1278,6 +1290,26 @@ mod tests {
                 .unwrap()
                 .contains("file_path")
         );
+    }
+
+    #[test]
+    fn keeps_prompts_that_only_start_with_an_angle_bracket() {
+        let prompt = |id: &str, text: &str| {
+            line(
+                serde_json::json!({"type": "user", "uuid": id, "message": {"role": "user", "content": text}}),
+            )
+        };
+        let text = [
+            prompt("p1", "<Button /> is misaligned"),
+            prompt("p2", "<div> overflows its parent"),
+            prompt("p3", "<my-widget> never renders"),
+            prompt("n1", "<local-command-stdout>done</local-command-stdout>"),
+            prompt("n2", "<task-notification>\nfinished\n</task-notification>"),
+        ]
+        .concat();
+        let parsed = parse_transcript(&text, false).unwrap();
+        let ids: Vec<&str> = parsed.entries.iter().map(|e| e.id.as_str()).collect();
+        assert_eq!(ids, ["p1", "p2", "p3"]);
     }
 
     #[test]

@@ -275,7 +275,12 @@ export async function refreshDocument(path: string): Promise<void> {
       return;
     }
     const content = await readFile(doc.root, path, doc.encoding);
-    if (content.kind !== "text" || !current()) return;
+    if (!current()) return;
+    if (content.kind !== "text") {
+      // Now binary or too large: show it as that, instead of the old text and a read on every check.
+      void loadDocument(doc.root, path, { force: true });
+      return;
+    }
     // Edits made while the read was in flight win.
     if (isDirty(doc)) {
       markChangedOnDisk(path, doc);

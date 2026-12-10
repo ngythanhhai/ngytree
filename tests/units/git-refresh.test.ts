@@ -50,6 +50,27 @@ describe("refreshGit", () => {
   });
 });
 
+describe("refreshGit failures", () => {
+  it("keeps the last known status when a later poll fails", async () => {
+    gitStatus.mockResolvedValueOnce(status("main"));
+    await refreshGit("/r");
+    gitStatus.mockRejectedValueOnce({ kind: "git", message: "index.lock exists" });
+    await refreshGit("/r");
+    expect(useGit.getState().status["/r"]?.branch).toBe("main");
+    expect(useGit.getState().status["/r"]?.is_repo).toBe(true);
+    expect(useGit.getState().errors["/r"]).toBe("index.lock exists");
+  });
+
+  it("clears the error once a poll succeeds again", async () => {
+    gitStatus.mockRejectedValueOnce({ kind: "git", message: "boom" });
+    await refreshGit("/r");
+    gitStatus.mockResolvedValueOnce(status("main"));
+    await refreshGit("/r");
+    expect(useGit.getState().errors["/r"]).toBeUndefined();
+    expect(useGit.getState().status["/r"]?.is_repo).toBe(true);
+  });
+});
+
 describe("refreshGit polling", () => {
   it("keeps the same status object when nothing changed, so nothing re-renders", async () => {
     gitStatus.mockResolvedValue(status("main"));
