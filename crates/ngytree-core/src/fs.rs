@@ -52,7 +52,7 @@ fn canonical_root(root: &Path) -> Result<PathBuf> {
 }
 
 /// Resolves an existing `path` and checks it lies inside `root`.
-fn resolve_existing(root: &Path, path: &Path) -> Result<PathBuf> {
+pub(crate) fn resolve_existing(root: &Path, path: &Path) -> Result<PathBuf> {
     let root = canonical_root(root)?;
     let resolved = fs::canonicalize(path).map_err(|e| NgyError::from_io(path, &e))?;
     if resolved.starts_with(&root) {

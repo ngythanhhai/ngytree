@@ -6,3 +6,6 @@ export { isAtOrUnder, movedPath } from "./model/paths";
 export type { DocMeta, DocStatus } from "./model/documents";
 export { listEncodings, listDir, readFile, writeFile, fileStamp, createEntry, renameEntry, deleteEntry, readHeadFile } from "./api/files";
 export { FileTypeIcon } from "./ui/FileTypeIcon";
+export { isTextMedia, mediaKind } from "./lib/media";
+export type { MediaKind } from "./lib/media";
+export { mediaUrl } from "./api/media";

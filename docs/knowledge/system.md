@@ -117,6 +117,7 @@ ngytree/
 - The webview runs under a Content Security Policy (`app.security.csp` in `apps/src-tauri/tauri.conf.json`): scripts, workers, fonts and styles only from the app itself, no network besides Tauri IPC, no frames or plugins. Chat transcripts and files are untrusted text, and the policy keeps a slip in rendering them from running a script that could call Tauri commands.
   - `style-src` allows `'unsafe-inline'` because Monaco and xterm add `<style>` elements and `style` attributes at run time. When it serves `index.html`, Tauri adds a nonce to `style-src` for each `<style>` element in that file, and browsers ignore `'unsafe-inline'` next to a nonce. Today's `index.html` has none, but a build step that inlines one would break the editor and terminal styles, so `dangerousDisableAssetCspModification` turns that off for `style-src`. `script-src` keeps Tauri's hashes.
   - `worker-src` allows `blob:` because Monaco wraps each worker in a `blob:` module worker that imports the real one from `/assets`.
+  - `img-src` and `media-src` allow the `ngymedia` scheme (`ngymedia:` on macOS and Linux, `http://ngymedia.localhost` on Windows), which serves the media viewer's files (see IPC contract).
   - The policy is only enforced in a built app: on desktop, `tauri dev` loads the page straight from the Vite dev server, which sends no policy (Tauri's `devCsp` only applies to mobile dev, so it is not set). Check a change to the policy, or anything newly loaded (an image host, a CDN, a worker), in a `tauri build` app. A violation shows in the webview console as a `Content-Security-Policy` error.
   - Monaco's base editor worker already fails to start and runs on the main thread instead (no `MonacoEnvironment.getWorker` is set, and the module Vite inlines for it cannot resolve its imports). Under the policy this also logs a violation for a `data:` import; that one is expected until the worker is set up.
 
@@ -166,6 +167,8 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `log_write` | `level, message` | nothing. Writes a line from the webview to the app log |
 
 Events: `session-output` `{ id, data }` (`data` is base64 of raw bytes) and `session-exit` `{ id, code }`.
+
+Media files do not go through `invoke`: the webview loads them by URL from the `ngymedia` scheme (`apps/src-tauri/src/media.rs` over `ngytree_core::media`), so `<img>`, `<video>` and `<audio>` can stream them. The URL is `convertFileSrc(path, "ngymedia")` plus `?root=<repo root>`; the viewer adds `&v=<stamp>` so a file changed on disk loads again. It answers `GET` and `HEAD` only, and only for media extensions inside `root` (the same confinement as the commands): anything else is `415`, outside the root `403`, missing `404`. A `Range` header gets `206` with at most 1 MB (a player asks again for the rest) or `416`; without one the whole file is sent, up to 256 MB. Responses carry `X-Content-Type-Options: nosniff` and a CSP that blocks scripts, so an SVG opened as a page cannot run any. No CORS header: page scripts cannot read the bytes.
 
 When the page loads or reloads, the backend ends every session: a reloaded page no longer knows them, so nothing could show their output or close them.
 
