@@ -2130,6 +2130,7 @@ name = "ngytree"
 version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
+ "log",
  "ngytree-core",
  "ngytree-shared",
  "serde",
@@ -2146,9 +2147,11 @@ version = "0.1.0"
 dependencies = [
  "chardetng",
  "encoding_rs",
+ "log",
  "ngytree-shared",
  "portable-pty",
  "serde",
+ "serde_json",
  "tempfile",
 ]
 

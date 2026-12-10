@@ -11,6 +11,13 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
+            match app.path().app_log_dir() {
+                Ok(dir) => {
+                    let path = ngytree_core::logfile::init(&dir);
+                    log::info!(target: "ngytree", "NgyTree {} started, logging to {}", app.package_info().version, path.display());
+                }
+                Err(e) => eprintln!("No log folder, logging is off: {e}"),
+            }
             let events = Arc::new(TauriSessionEvents {
                 app: app.handle().clone(),
             });
@@ -29,6 +36,10 @@ pub fn run() {
             commands::session_write,
             commands::session_resize,
             commands::session_kill,
+            commands::chat_links,
+            commands::chat_list,
+            commands::chat_read,
+            commands::log_write,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application");

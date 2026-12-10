@@ -2,6 +2,7 @@
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
+use ngytree_core::chat::{ChatLink, ChatSummary, ChatTranscript, ClaudeStore};
 use ngytree_core::encoding::{ENCODINGS, EncodingInfo, FileContent};
 use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind};
 use ngytree_core::git::{self, GitStatus};
@@ -180,4 +181,45 @@ pub async fn session_resize(
 pub async fn session_kill(sessions: Sessions<'_>, id: SessionId) -> Result<()> {
     let sessions = Arc::clone(&sessions);
     blocking(move || sessions.kill(id)).await
+}
+
+/// How many past conversations the History list shows.
+const HISTORY_LIMIT: usize = 50;
+
+fn claude() -> Result<ClaudeStore> {
+    ClaudeStore::locate()
+        .ok_or_else(|| NgyError::NotFound("No home folder to look for Claude Code in".into()))
+}
+
+/// The conversation running in each terminal session, for sessions that run one.
+#[tauri::command]
+pub async fn chat_links(sessions: Sessions<'_>) -> Result<Vec<ChatLink>> {
+    let shells = sessions.pids();
+    blocking(move || Ok(claude().map_or_else(|_| Vec::new(), |store| store.links(&shells)))).await
+}
+
+#[tauri::command]
+pub async fn chat_list(cwd: String) -> Result<Vec<ChatSummary>> {
+    blocking(move || claude()?.list(&cwd, HISTORY_LIMIT)).await
+}
+
+/// `None` when the transcript still has `known_size` bytes.
+#[tauri::command]
+pub async fn chat_read(
+    cwd: String,
+    id: String,
+    known_size: Option<u64>,
+) -> Result<Option<ChatTranscript>> {
+    blocking(move || claude()?.read(&cwd, &id, known_size)).await
+}
+
+/// Writes a line from the webview to the app log.
+#[tauri::command]
+pub fn log_write(level: String, message: String) {
+    let level = match level.as_str() {
+        "error" => log::Level::Error,
+        "warn" => log::Level::Warn,
+        _ => log::Level::Info,
+    };
+    log::log!(target: "ngytree::web", level, "{message}");
 }
