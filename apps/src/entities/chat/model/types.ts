@@ -55,6 +55,8 @@ export interface AgentSummary {
   state: AgentState;
   /** 1 for an agent the chat started, 2 for one a subagent started, and so on. */
   depth: number;
+  /** The subagent that started this one, for depth 2 and below. The list puts it right before its children. */
+  parentId?: string;
   /** RFC 3339 time of its first message. */
   startedAt?: string;
   /** Last write to its transcript, in milliseconds since the Unix epoch. */

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { errorMessage, isNgyError, logOnce } from "@/shared/api";
 import { chatAgents, chatLinks, chatRead, chatReadAgent } from "../api/chat";
+import { anyRunning } from "./agent-state";
 import type { AgentSummary, ChatEntry, ChatLink, ChatRef } from "./types";
 
 export type TranscriptState =
@@ -120,7 +121,9 @@ export function useTranscript(chat: ChatRef | null, agent?: string): TranscriptS
   return state;
 }
 
+/** Subagent list polling: often while one runs, slower while none does (a new one can still start). */
 const AGENTS_POLL_MS = 2500;
+const AGENTS_IDLE_POLL_MS = 10_000;
 const agentsInflight = new Set<string>();
 
 /** Reloads the subagent list of `chat`. Keeps the old list when nothing changed, so nothing re-renders. */
@@ -148,15 +151,16 @@ export function useAgents(chat: ChatRef | null): AgentSummary[] | undefined {
   const provider = chat?.provider;
   const id = chat?.id;
   const cwd = chat?.cwd;
+  const every = anyRunning(agents) ? AGENTS_POLL_MS : AGENTS_IDLE_POLL_MS;
   useEffect(() => {
     if (!provider || !id || cwd === undefined) return;
     const ref: ChatRef = { provider, id, cwd };
     void refreshAgents(ref);
     const timer = setInterval(() => {
       if (!document.hidden) void refreshAgents(ref);
-    }, AGENTS_POLL_MS);
+    }, every);
     return () => clearInterval(timer);
-  }, [provider, id, cwd]);
+  }, [provider, id, cwd, every]);
   return agents;
 }
 

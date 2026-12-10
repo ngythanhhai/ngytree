@@ -1,5 +1,6 @@
 import { memo, useMemo, useRef, useState } from "react";
-import { clockTime, cn, markdownPreview } from "@/shared/lib";
+import { clockTime, cn, markdownPreview, useNow } from "@/shared/lib";
+import { AGENT_TICK_MS, anyRunning, shownState } from "../model/agent-state";
 import { AutoHeight, CopyButton } from "@/shared/ui";
 import { chatKey, useChats, useTranscript } from "../model/store";
 import type { ChatEntry, ChatRef, Provider } from "../model/types";
@@ -96,12 +97,15 @@ const Row = memo(function Row({
  */
 export function ChatTimeline({ chat, agent }: { chat: ChatRef; agent?: string }) {
   const state = useTranscript(chat, agent);
-  // Tool calls that started a subagent still at work get a spinner. The list is
-  // kept fresh by the session row; a history chat has none.
-  const runningCalls = useChats((s) => s.agents[chatKey(chat)]);
+  // Tool calls that started a subagent still at work get a spinner, by the same
+  // rule as the agent list: one silent for long (or cut off by a crash) stops
+  // spinning. The list is kept fresh by the session row; a history chat has none.
+  const agents = useChats((s) => s.agents[chatKey(chat)]);
+  const now = useNow(AGENT_TICK_MS, anyRunning(agents));
   const running = useMemo(
-    () => new Set((runningCalls ?? []).filter((a) => a.state === "running" && a.toolUseId).map((a) => a.toolUseId)),
-    [runningCalls],
+    () =>
+      new Set((agents ?? []).filter((a) => a.toolUseId && shownState(a, now) === "busy").map((a) => a.toolUseId)),
+    [agents, now],
   );
   const [shown, setShown] = useState(PAGE);
   const [open, setOpen] = useState<number | null>(null);

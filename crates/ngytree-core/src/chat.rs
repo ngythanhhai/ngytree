@@ -130,6 +130,9 @@ pub struct AgentSummary {
     pub state: AgentState,
     /// 1 for an agent the chat started, 2 for one a subagent started, and so on.
     pub depth: u32,
+    /// The subagent that started this one, for depth 2 and below.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<String>,
     /// RFC 3339 time of its first message.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<String>,
@@ -290,11 +293,29 @@ impl ClaudeStore {
         {
             return Some(path);
         }
-        fs::read_dir(self.root.join("projects"))
+        // Chats are polled: remember where a scan of every project folder found one.
+        static FOUND: Mutex<Option<HashMap<PathBuf, PathBuf>>> = Mutex::new(None);
+        let key = self.root.join(&name);
+        let mut found = FOUND.lock().ok();
+        if let Some(path) = found
+            .as_mut()
+            .and_then(|f| f.get_or_insert_with(HashMap::new).get(&key))
+            .filter(|p| p.is_file())
+        {
+            return Some(path.clone());
+        }
+        let path = fs::read_dir(self.root.join("projects"))
             .ok()?
             .flatten()
             .map(|e| e.path().join(&name))
-            .find(|p| p.is_file())
+            .find(|p| p.is_file())?;
+        if let Some(map) = found.as_mut().and_then(|f| f.as_mut()) {
+            if map.len() >= CACHE_LIMIT {
+                map.clear();
+            }
+            map.insert(key, path.clone());
+        }
+        Some(path)
     }
 
     /// Reads a conversation. Returns `None` when its size still equals `known_size`.
@@ -332,7 +353,8 @@ impl ClaudeStore {
             .map(|path| path.with_extension("").join("subagents")))
     }
 
-    /// The subagents chat `id` started, oldest first. Empty when it started none.
+    /// The subagents chat `id` started, as a tree in start order: each agent is
+    /// followed by the agents it started. Empty when it started none.
     pub fn agents(&self, cwd: &str, id: &str) -> Result<Vec<AgentSummary>> {
         let Some(dir) = self.agents_dir(cwd, id)? else {
             return Ok(Vec::new());
@@ -351,12 +373,15 @@ impl ClaudeStore {
                 valid_id(agent).then(|| read_agent_meta(&dir, agent))?
             })
             .collect();
+        // One with no transcript yet was just started, so it is the newest: last, not first.
         agents.sort_by(|a, b| {
-            a.started_at
-                .cmp(&b.started_at)
-                .then_with(|| a.id.cmp(&b.id))
+            (a.started_at.is_none(), &a.started_at, &a.id).cmp(&(
+                b.started_at.is_none(),
+                &b.started_at,
+                &b.id,
+            ))
         });
-        Ok(agents)
+        Ok(tree_order(agents))
     }
 
     /// Reads the transcript of subagent `agent` of chat `id`. Returns `None`
@@ -475,9 +500,12 @@ fn read_agent_meta(dir: &Path, agent: &str) -> Option<AgentSummary> {
                     .map(str::to_string),
                 v.get("finished").and_then(Value::as_bool) == Some(true),
                 v.get("spawnDepth").and_then(Value::as_u64).unwrap_or(1),
+                v.get("parentAgentId")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
             ))
         });
-    let (agent_type, description, tool_use_id, finished, depth) = parsed
+    let (agent_type, description, tool_use_id, finished, depth, parent_id) = parsed
         .map_err(|e| warn_once(format!("{}: {e}", meta_path.display())))
         .ok()?;
     // The transcript appears with the agent's first message; until then the meta file stands in.
@@ -501,19 +529,75 @@ fn read_agent_meta(dir: &Path, agent: &str) -> Option<AgentSummary> {
             AgentState::Running
         },
         depth: u32::try_from(depth).unwrap_or(u32::MAX),
+        parent_id,
         started_at: first_timestamp(&log),
         updated_at,
     })
 }
 
-/// The `timestamp` of a transcript's first record.
+/// Most entries a polled-path cache keeps before it starts over.
+const CACHE_LIMIT: usize = 4096;
+
+/// `agents` (in start order) reordered so each agent comes right after the
+/// one that started it, with its own children after it. An agent whose parent
+/// is not in the list stays where it was.
+fn tree_order(agents: Vec<AgentSummary>) -> Vec<AgentSummary> {
+    let ids: HashSet<&str> = agents.iter().map(|a| a.id.as_str()).collect();
+    let mut children: HashMap<&str, Vec<usize>> = HashMap::new();
+    let mut roots = Vec::new();
+    for (i, a) in agents.iter().enumerate() {
+        match a
+            .parent_id
+            .as_deref()
+            .filter(|p| ids.contains(p) && *p != a.id)
+        {
+            Some(parent) => children.entry(parent).or_default().push(i),
+            None => roots.push(i),
+        }
+    }
+    let mut order = Vec::with_capacity(agents.len());
+    let mut seen = vec![false; agents.len()];
+    let mut stack: Vec<usize> = roots.into_iter().rev().collect();
+    while let Some(i) = stack.pop() {
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        order.push(i);
+        if let Some(kids) = children.get(agents[i].id.as_str()) {
+            stack.extend(kids.iter().rev());
+        }
+    }
+    // A parent cycle has no root to reach it from: keep those agents, at the end.
+    order.extend((0..agents.len()).filter(|&i| !seen[i]));
+    let mut slots: Vec<Option<AgentSummary>> = agents.into_iter().map(Some).collect();
+    order.into_iter().filter_map(|i| slots[i].take()).collect()
+}
+
+/// The `timestamp` of a transcript's first record. That record never changes
+/// and can be a long prompt, so a found one is remembered.
 fn first_timestamp(path: &Path) -> Option<String> {
     use std::io::BufRead;
+    static KNOWN: Mutex<Option<HashMap<PathBuf, String>>> = Mutex::new(None);
+    if let Some(found) = KNOWN
+        .lock()
+        .ok()
+        .and_then(|k| k.as_ref().and_then(|k| k.get(path).cloned()))
+    {
+        return Some(found);
+    }
     let mut line = String::new();
     std::io::BufReader::new(fs::File::open(path).ok()?)
         .read_line(&mut line)
         .ok()?;
-    timestamp(&serde_json::from_str(&line).ok()?)
+    let found = timestamp(&serde_json::from_str(&line).ok()?)?;
+    if let Ok(mut known) = KNOWN.lock() {
+        let known = known.get_or_insert_with(HashMap::new);
+        if known.len() >= CACHE_LIMIT {
+            known.clear();
+        }
+        known.insert(path.to_path_buf(), found.clone());
+    }
+    Some(found)
 }
 
 /// Logs a warning the first time it is seen. Chats are polled, so the same
@@ -1247,6 +1331,41 @@ mod tests {
         assert_eq!(store.running_chat(45), None);
     }
 
+    fn agent(id: &str, parent: Option<&str>) -> AgentSummary {
+        AgentSummary {
+            id: id.into(),
+            agent_type: "general-purpose".into(),
+            description: id.into(),
+            tool_use_id: None,
+            state: AgentState::Running,
+            depth: if parent.is_some() { 2 } else { 1 },
+            parent_id: parent.map(str::to_string),
+            started_at: None,
+            updated_at: 0,
+        }
+    }
+
+    #[test]
+    fn lists_subagents_under_the_agent_that_started_them() {
+        // In start order: A and B start, then A starts C, then B starts D.
+        let ids = |list: Vec<AgentSummary>| list.into_iter().map(|a| a.id).collect::<Vec<_>>();
+        let started = vec![
+            agent("a", None),
+            agent("b", None),
+            agent("c", Some("a")),
+            agent("d", Some("b")),
+            agent("e", Some("gone")),
+        ];
+        assert_eq!(ids(tree_order(started)), ["a", "c", "b", "d", "e"]);
+        // A parent cycle does not lose anyone.
+        let cycle = vec![
+            agent("x", Some("y")),
+            agent("y", Some("x")),
+            agent("z", None),
+        ];
+        assert_eq!(ids(tree_order(cycle)), ["z", "x", "y"]);
+    }
+
     #[test]
     fn lists_and_reads_subagents() {
         let root = tempfile::tempdir().unwrap();
@@ -1287,7 +1406,7 @@ mod tests {
         .unwrap();
         fs::write(
             agents.join("agent-def2.meta.json"),
-            r#"{"agentType":"Explore","description":"Find the store","finished":true,"spawnDepth":2}"#,
+            r#"{"agentType":"Explore","description":"Find the store","finished":true,"spawnDepth":2,"parentAgentId":"abc1"}"#,
         )
         .unwrap();
         // Broken and unrelated files are left out.
@@ -1299,15 +1418,16 @@ mod tests {
             .iter()
             .map(|a| (a.id.as_str(), a.state, a.depth, a.tool_use_id.as_deref()))
             .collect();
-        // An agent with no transcript yet has no start time and sorts first.
+        // An agent with no transcript yet was just started: it sorts last, not first.
         assert_eq!(
             got,
             [
-                ("def2", AgentState::Done, 2, None),
                 ("abc1", AgentState::Running, 1, Some("toolu_A")),
+                ("def2", AgentState::Done, 2, None),
             ]
         );
-        assert_eq!(list[1].started_at.as_deref(), Some("2026-12-10T02:00:00Z"));
+        assert_eq!(list[0].started_at.as_deref(), Some("2026-12-10T02:00:00Z"));
+        assert_eq!(list[1].parent_id.as_deref(), Some("abc1"));
 
         // The parent's Agent call carries the id the subagent names.
         let main = store.read(CWD, id, None).unwrap().unwrap();

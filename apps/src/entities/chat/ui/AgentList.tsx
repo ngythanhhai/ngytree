@@ -1,19 +1,10 @@
 import { useState } from "react";
-import { cn, duration } from "@/shared/lib";
+import { cn, duration, useNow } from "@/shared/lib";
 import { Collapse, ErrorBoundary } from "@/shared/ui";
+import { AGENT_TICK_MS, anyRunning, shownState, type AgentShown as Shown } from "../model/agent-state";
 import { useAgents } from "../model/store";
 import type { AgentSummary, ChatRef } from "../model/types";
 import { ChatTimeline } from "./ChatTimeline";
-
-/** A running agent whose transcript has not changed for this long is shown as quiet, not busy. */
-const QUIET_AFTER_MS = 15 * 60_000;
-
-type Shown = "busy" | "quiet" | "done";
-
-function shownState(agent: AgentSummary, now: number): Shown {
-  if (agent.state === "done") return "done";
-  return now - agent.updatedAt > QUIET_AFTER_MS ? "quiet" : "busy";
-}
 
 /** Busy: a half ring that turns, like the agent's own title. Quiet: a dashed ring. Done: a hollow dot. */
 function AgentMark({ state }: { state: Shown }) {
@@ -84,9 +75,11 @@ function AgentRow({ chat, agent, now }: { chat: ChatRef; agent: AgentSummary; no
 export function AgentList({ chat }: { chat: ChatRef }) {
   const agents = useAgents(chat);
   const [showDone, setShowDone] = useState(false);
+  // A silent agent writes nothing, so nothing re-renders the list: tick, so its
+  // duration grows and it turns quiet on time.
+  const now = useNow(AGENT_TICK_MS, anyRunning(agents));
   if (!agents?.length) return null;
 
-  const now = Date.now();
   const done = agents.filter((a) => a.state === "done");
   const shown = showDone ? agents : agents.filter((a) => a.state !== "done");
 

@@ -7,3 +7,4 @@ export { parseMarkdown, parseInline, markdownPreview } from "./markdown";
 export type { Block, Inline } from "./markdown";
 export { clockTime, dateTime, duration, relativeTime } from "./time";
 export { copyText } from "./clipboard";
+export { useNow } from "./use-now";
