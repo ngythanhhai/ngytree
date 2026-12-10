@@ -10,6 +10,12 @@ const host = process.env.TAURI_DEV_HOST;
 export default defineConfig(() => ({
   plugins: [react(), tailwindcss()],
 
+  build: {
+    // The app loads from disk inside Tauri, so bundle size costs no download time. Monaco is the
+    // one big chunk (about 2.8 MB) and is already split off and loaded lazily with the file tab.
+    chunkSizeWarningLimit: 3000,
+  },
+
   // Unit tests live in tests/units at the repo root; they import app code through the "@" alias.
   test: {
     include: ["../tests/units/**/*.test.ts"],
