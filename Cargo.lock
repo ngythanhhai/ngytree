@@ -2133,12 +2133,14 @@ dependencies = [
  "log",
  "ngytree-core",
  "ngytree-shared",
+ "percent-encoding",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "tempfile",
 ]
 
 [[package]]

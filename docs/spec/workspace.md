@@ -40,6 +40,11 @@ A window holds several repos. Each repo has its own file tree and its own termin
   - A file git reports as changed opens as a diff (HEAD on the left, working copy on the right, editable). Any other file opens as a plain editor.
   - Monaco provides find and replace with regex, case and whole-word toggles (`Cmd+F`, `Cmd+Option+F`).
   - The encoding picker reopens the file with another encoding. The chosen encoding is used when saving (`Cmd+S`).
+  - **Images, video and audio** open in a viewer instead of the editor, read straight from disk. Formats: images `png`, `jpg`/`jpeg`, `gif`, `webp`, `avif`, `svg`, `bmp`, `ico`; video `mp4`, `m4v`, `mov`, `webm`; audio `mp3`, `m4a`, `aac`, `wav`, `flac`, `ogg`/`oga`/`opus`. Whether a file plays depends on the system webview's codecs (WKWebView on macOS); one it cannot decode shows a message with Reveal in Finder. Older or rarer formats (`avi`, `mkv`, `tiff`, `heic`, ...) are not opened as media.
+    - Image: fitted to the view (small images stay at their size), on a checkerboard so transparent parts show; a button switches it between light and dark (remembered). The header shows width × height, file size and the zoom: `−` / `+`, Fit, 100%. Keys with the image focused: `+` `-` `0` (fit) `1` (100%). `⌘`/`Ctrl` + wheel or a pinch zooms around the pointer, double-click switches between fit and 100%, and dragging pans a zoomed image. From 200% pixels show as squares.
+    - Video and audio: the webview's own player, with size, length and file size in the header. A video loads in ranges of at most 1 MB, so seeking a long one does not read it whole. Playback pauses when the File tab is hidden.
+    - An SVG opens as an image, with Preview / Diff (when changed) / Editor to edit it as text. With unsaved edits, the preview shows the saved file and says so. Other media has no diff view.
+    - Like text files, the file is checked every 3 seconds and when the window regains focus; a change on disk (an agent writing a new screenshot) loads it again.
 - **Footer**: repo, branch, ahead/behind, change count, session count, and for the open file its encoding, line ending and cursor position.
 
 ## Shortcuts

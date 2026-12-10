@@ -1,4 +1,5 @@
 mod commands;
+mod media;
 
 use commands::TauriSessionEvents;
 use ngytree_core::session::SessionManager;
@@ -11,6 +12,11 @@ pub fn run() {
     let app = tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Image, video and audio files for the viewer; see media.rs.
+        .register_asynchronous_uri_scheme_protocol(media::SCHEME, |_ctx, request, responder| {
+            // Reading a large range must not hold up the thread that runs the webview.
+            tauri::async_runtime::spawn_blocking(move || responder.respond(media::respond(&request)));
+        })
         .setup(|app| {
             match app.path().app_log_dir() {
                 Ok(dir) => {

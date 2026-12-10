@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { DiffIcon, FileTextIcon, ReplaceIcon, SaveIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
-import { useDocs, useSelection } from "@/entities/file";
+import { DiffIcon, FileTextIcon, ImageIcon, ReplaceIcon, SaveIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
+import { isTextMedia, mediaKind, useDocs, useSelection } from "@/entities/file";
 import { badgeFor, useGitStatus, type Repo } from "@/entities/repo";
 import { basename, cn, dirname, relativeTo } from "@/shared/lib";
 import {
@@ -24,29 +24,26 @@ import {
   refreshDocument,
   saveDocument,
 } from "../model/documents";
+import { formatSize } from "../lib/format";
+import { DISK_CHECK_MS } from "../model/disk-check";
+import { viewsFor, type FileView } from "../model/views";
 import { EncodingSelect } from "./EncodingSelect";
+import { MediaView } from "./MediaView";
+import { Message } from "./Message";
 import { MonacoSurface, type SurfaceHandle } from "./MonacoSurface";
 
 type Model = NonNullable<ReturnType<typeof getModel>>;
 
-function Message({ title, children }: { title: string; children?: React.ReactNode }) {
-  return (
-    <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center">
-      <p className="font-medium">{title}</p>
-      {children && <div className="max-w-md text-[0.78125rem] text-muted-foreground select-text">{children}</div>}
-    </div>
-  );
-}
-
-/** How often the file on screen is checked for changes made on disk, such as by an agent. */
-const DISK_CHECK_MS = 3000;
-
-const formatSize = (bytes?: number) =>
-  bytes === undefined ? "" : bytes > 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`;
+const VIEW_BUTTONS = {
+  preview: ["Preview", ImageIcon],
+  diff: ["Diff", DiffIcon],
+  editor: ["Editor", FileTextIcon],
+} as const;
 
 /**
  * The File tab: the file picked in the explorer, as a plain editor, or as a diff
  * against HEAD when git reports it changed. Find and replace come from Monaco.
+ * Images, videos and audio files show as such; an SVG can switch to the editor.
  */
 export default function FileTab({ repo, visible }: { repo: Repo; visible: boolean }) {
   const selected = useSelection((s) => s.byRoot[repo.path]);
@@ -64,22 +61,28 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   // Added and untracked files have no HEAD version, so there is nothing to diff against.
   const canDiff = change !== undefined && ["modified", "renamed", "conflicted", "deleted"].includes(change.kind);
   const deleted = change?.kind === "deleted";
-  const [override, setOverride] = useState<{ path: string; mode: "diff" | "editor" } | null>(null);
-  const requested: "diff" | "editor" = !canDiff ? "editor" : override && override.path === path ? override.mode : "diff";
+  const media = path ? mediaKind(path) : null;
+  const views = viewsFor({ media: media !== null, text: path ? isTextMedia(path) : false, canDiff, deleted });
+  const [override, setOverride] = useState<{ path: string; view: FileView } | null>(null);
+  const requested: FileView = override && override.path === path && views.includes(override.view) ? override.view : views[0];
+  const preview = requested === "preview";
+  // The header slot a media view puts its details and controls in.
+  const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
 
   // The committed version belongs to one file; never show it next to another file's text.
   const [head, setHead] = useState<{ path: string; model: Model | null } | null>(null);
   const headReady = head !== null && head.path === path;
   const original = headReady ? head.model : null;
   // A renamed or conflicted file may have no committed text at this path: show it plainly.
-  const mode: "diff" | "editor" = requested === "diff" && !deleted && headReady && !original ? "editor" : requested;
+  const mode: "diff" | "editor" = requested === "diff" && (deleted || !headReady || original) ? "diff" : "editor";
   const [pendingEncoding, setPendingEncoding] = useState<string | null>(null);
 
   // Load the file when it is picked. A file that was already open may have
   // changed on disk while its tab was in the background: check it on showing.
+  // A preview reads the file itself; the editor loads it once the user switches.
   useEffect(() => {
-    if (path && !deleted && visible) void loadDocument(repo.path, path).then(() => refreshDocument(path));
-  }, [path, deleted, repo.path, visible]);
+    if (path && !deleted && visible && !preview) void loadDocument(repo.path, path).then(() => refreshDocument(path));
+  }, [path, deleted, repo.path, visible, preview]);
 
   // Fetch the committed version while diffing; refetch when the encoding changes.
   const changeKey = change ? `${change.kind}:${change.staged}` : "";
@@ -102,18 +105,18 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
     return () => window.removeEventListener("focus", refreshAllDocuments);
   }, []);
   useEffect(() => {
-    if (!path || deleted || !visible) return;
+    if (!path || deleted || !visible || preview) return;
     const timer = setInterval(() => {
       if (!document.hidden) void refreshDocument(path);
     }, DISK_CHECK_MS);
     return () => clearInterval(timer);
-  }, [path, deleted, visible]);
+  }, [path, deleted, visible, preview]);
 
   // Cmd+F, Cmd+Option+F and Cmd+S are Monaco's own, but they only fire inside the editor.
   // Focus the editor when the tab opens so they work straight away.
   useEffect(() => {
-    if (visible && meta?.status === "ready") surface.current?.focus();
-  }, [visible, path, meta?.status, selected?.seq]);
+    if (visible && meta?.status === "ready" && !preview) surface.current?.focus();
+  }, [visible, path, meta?.status, selected?.seq, preview]);
 
   if (!path || !selected) {
     return (
@@ -128,7 +131,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   }
 
   const model = deleted ? getDeletedModel() : (getModel(path) ?? null);
-  const ready = deleted || meta?.status === "ready";
+  const ready = !preview && (deleted || meta?.status === "ready");
   const readOnly = deleted || meta?.lossy === true;
   const badge = change ? badgeFor(change.kind) : null;
   const save = () => {
@@ -148,30 +151,31 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           {relDir && <span className="min-w-0 truncate text-[0.71875rem] text-dim">{relDir}</span>}
         </div>
 
-        {canDiff && !deleted && (
+        {views.length > 1 && (
           <div role="group" aria-label="View" className="flex rounded-md bg-muted p-0.5">
-            {(
-              [
-                ["diff", "Diff", DiffIcon],
-                ["editor", "Editor", FileTextIcon],
-              ] as const
-            ).map(([value, label, Icon]) => (
-              <button
-                key={value}
-                type="button"
-                aria-pressed={mode === value}
-                onClick={() => setOverride({ path, mode: value })}
-                className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-[0.75rem]",
-                  mode === value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <Icon className="size-3.5" />
-                {label}
-              </button>
-            ))}
+            {views.map((value) => {
+              const [label, Icon] = VIEW_BUTTONS[value];
+              const pressed = preview ? value === "preview" : value === mode;
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => setOverride({ path, view: value })}
+                  className={cn(
+                    "flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-[0.75rem]",
+                    pressed ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <Icon className="size-3.5" />
+                  {label}
+                </button>
+              );
+            })}
           </div>
         )}
+
+        {preview && <div ref={setToolbar} className="flex shrink-0 items-center" />}
 
         {ready && !deleted && (
           <div className="flex items-center">
@@ -184,7 +188,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           </div>
         )}
 
-        {(ready || meta?.status === "binary") && !deleted && (
+        {(ready || (!preview && meta?.status === "binary")) && !deleted && (
           <EncodingSelect value={meta?.encoding} detected={meta?.detected ?? false} onChange={reopen} />
         )}
 
@@ -195,7 +199,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         )}
       </div>
 
-      {meta?.changedOnDisk && !deleted && (
+      {meta?.changedOnDisk && !deleted && !preview && (
         <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[0.78125rem] text-modified">
           <TriangleAlertIcon className="size-4 shrink-0" />
           <span className="min-w-0 flex-1">{basename(path)} changed on disk while you had unsaved edits.</span>
@@ -208,7 +212,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         </div>
       )}
 
-      {meta?.lossy && (
+      {meta?.lossy && !preview && (
         <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[0.78125rem] text-modified">
           <TriangleAlertIcon className="size-4 shrink-0" />
           Some bytes are not valid {meta.encoding}. The file is read-only. Pick another encoding above.
@@ -225,8 +229,21 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           onCursor={(line, column) => meta && useDocs.getState().patch(path, { root: repo.path, line, column })}
           ref={surface}
         />
-        {!deleted && meta?.status === "loading" && <Message title="Opening…" />}
-        {!deleted && meta?.status === "error" && (
+        {preview && media && (
+          <MediaView
+            key={path}
+            root={repo.path}
+            path={path}
+            kind={media}
+            deleted={deleted}
+            dirty={meta?.dirty ?? false}
+            visible={visible}
+            focusKey={selected.seq}
+            toolbar={toolbar}
+          />
+        )}
+        {!preview && !deleted && meta?.status === "loading" && <Message title="Opening…" />}
+        {!preview && !deleted && meta?.status === "error" && (
           <Message title="Could not open this file">
             <p>{meta.error}</p>
             <Button className="mt-3" size="sm" variant="outline" onClick={() => void loadDocument(repo.path, path, { force: true })}>
@@ -234,7 +251,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
             </Button>
           </Message>
         )}
-        {meta?.status === "binary" && (
+        {!preview && meta?.status === "binary" && (
           <Message title="This looks like a binary file">
             <p>
               {formatSize(meta.size)} with null bytes. If it is text in an unusual encoding, such as UTF-16 without a byte order mark,
@@ -242,7 +259,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
             </p>
           </Message>
         )}
-        {meta?.status === "too_large" && (
+        {!preview && meta?.status === "too_large" && (
           <Message title="This file is too large to edit here">
             <p>{formatSize(meta.size)}. Files over 10 MB are not opened as text.</p>
           </Message>
