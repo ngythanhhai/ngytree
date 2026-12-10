@@ -2,7 +2,8 @@ import { Activity, Suspense, useEffect, useMemo, useRef, useState } from "react"
 import { PanelLeftDashedIcon, PanelLeftIcon, PanelRightDashedIcon, PanelRightIcon, SettingsIcon } from "lucide-react";
 import { ChatHistory } from "@/features/chat-history";
 import { FileTab, preloadEditor } from "@/features/editor";
-import { FileExplorer } from "@/features/file-explorer";
+import { FileExplorer, requestSearch } from "@/features/file-explorer";
+import { QuickOpen } from "@/features/quick-open";
 import { openRepoFolder, RepoBar } from "@/features/repo-bar";
 import { SessionList } from "@/features/session-list";
 import { SettingsDialog } from "@/features/settings";
@@ -69,6 +70,7 @@ export function WorkspacePage() {
   const showRight = useLayout((s) => s.right);
   const toggle = useLayout((s) => s.toggle);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [quickOpenShown, setQuickOpenShown] = useState(false);
 
   useGitPolling(repo?.path ?? null);
 
@@ -139,6 +141,13 @@ export function WorkspacePage() {
         void toggleSplit(repo);
         setTab("terminal");
       },
+      quickOpen: () => repo && setQuickOpenShown(true),
+      searchFiles: () => {
+        if (!repo) return;
+        // The search view lives in the left sidebar: show it, then ask it to open on search.
+        useLayout.setState({ left: true });
+        requestSearch();
+      },
     };
   }, [repo, setActive, toggle]);
   useShortcuts(shortcuts);
@@ -207,6 +216,7 @@ export function WorkspacePage() {
       )}
       <StatusBar repo={repo} showFile={view === "file"} />
       <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+      <QuickOpen repo={repo ?? null} open={quickOpenShown} onOpenChange={setQuickOpenShown} />
     </div>
   );
 }

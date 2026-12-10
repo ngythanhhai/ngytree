@@ -6,6 +6,7 @@ pub mod fs;
 pub mod git;
 pub mod logfile;
 pub mod media;
+pub mod search;
 pub mod session;
 
 pub use ngytree_shared::{NgyError, Result};

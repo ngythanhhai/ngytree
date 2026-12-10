@@ -1,12 +1,22 @@
-import { useMemo, useState } from "react";
-import { ChevronsDownUpIcon, FilePlusIcon, FilesIcon, FolderPlusIcon, GitCompareIcon, RefreshCwIcon } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  ChevronsDownUpIcon,
+  FilePlusIcon,
+  FilesIcon,
+  FolderPlusIcon,
+  GitCompareIcon,
+  RefreshCwIcon,
+  SearchIcon,
+} from "lucide-react";
 import { useSelection } from "@/entities/file";
 import { refreshGit, useGitStatus, type GitEntry, type Repo } from "@/entities/repo";
 import { cn, dirname } from "@/shared/lib";
 import { MenuLabel } from "@/shared/ui/menu-label";
+import { useSearchRequest } from "../model/search-request";
 import { useTree } from "../model/useTree";
 import { ChangesList } from "./ChangesList";
 import { FileTree, type EntryChanges } from "./FileTree";
+import { SearchPanel } from "./SearchPanel";
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
   return (
@@ -25,11 +35,23 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
 const VIEWS = {
   files: { label: "Files", icon: FilesIcon },
   changes: { label: "Changes", icon: GitCompareIcon },
+  search: { label: "Search", icon: SearchIcon },
 } as const;
 
 /** The left sidebar for one repo: its folder tree, and the list of changed files. */
 export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; active: boolean; entryChanges: EntryChanges }) {
-  const [view, setView] = useState<"files" | "changes">("files");
+  const [view, setView] = useState<"files" | "changes" | "search">("files");
+  const [searchFocus, setSearchFocus] = useState(0);
+  // "Search in files" asked for by its shortcut: the repo on screen shows the search view.
+  const searchRequest = useSearchRequest((s) => s.seq);
+  const handledRequest = useRef(searchRequest);
+  useEffect(() => {
+    const fresh = searchRequest !== handledRequest.current;
+    handledRequest.current = searchRequest;
+    if (!fresh || !active) return;
+    setView("search");
+    setSearchFocus((k) => k + 1);
+  }, [searchRequest, active]);
   const tree = useTree(repo.path, active);
   const status = useGitStatus(repo.path);
   const selectedPath = useSelection((s) => s.byRoot[repo.path]?.path);
@@ -58,9 +80,9 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
 
   return (
     <div className={cn("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>
-      <div className="flex h-9 shrink-0 items-center justify-between border-b pr-1.5 pl-2">
+      <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-y-0.5 border-b py-1 pr-1.5 pl-2">
         <div role="tablist" className="flex items-center gap-0.5">
-          {(["files", "changes"] as const).map((v) => (
+          {(["files", "changes", "search"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -94,6 +116,7 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
             </IconButton>
           </div>
         )}
+        {view !== "search" && (
         <IconButton
           label="Refresh"
           onClick={() => {
@@ -103,12 +126,13 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
         >
           <RefreshCwIcon className="size-3.5" />
         </IconButton>
+        )}
       </div>
-      {view === "files" ? (
+      {view === "files" && (
         <FileTree repo={repo} tree={tree} changes={changes} changedDirs={changedDirs} active={active} entryChanges={entryChanges} />
-      ) : (
-        <ChangesList repo={repo} status={status} />
       )}
+      {view === "changes" && <ChangesList repo={repo} status={status} />}
+      {view === "search" && <SearchPanel repo={repo} focusKey={searchFocus} />}
     </div>
   );
 }

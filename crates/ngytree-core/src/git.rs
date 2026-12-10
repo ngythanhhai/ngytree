@@ -52,7 +52,7 @@ pub struct GitStatus {
     pub staged_elsewhere: u32,
 }
 
-fn git(dir: &Path, args: &[&str]) -> Result<Output> {
+pub(crate) fn git(dir: &Path, args: &[&str]) -> Result<Output> {
     // A missing folder also makes `Command` report NotFound, so check it first.
     if !dir.is_dir() {
         return Err(NgyError::NotFound(format!(
@@ -77,7 +77,7 @@ fn git(dir: &Path, args: &[&str]) -> Result<Output> {
         })
 }
 
-fn stderr_of(out: &Output) -> String {
+pub(crate) fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
 }
 

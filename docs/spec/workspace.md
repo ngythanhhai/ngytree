@@ -19,7 +19,7 @@ A window holds several repos. Each repo has its own file tree and its own termin
 ```
 
 - **Repo bar**: one tab per opened folder; `+` opens a folder picker. The list is remembered. Closing a repo ends its sessions and closes its file tabs; it asks first when sessions run or files have unsaved edits, and names those files.
-- **Left sidebar**: `Files` is the folder tree (lazy, right-click to create a file or folder). `Changes` lists files git reports as changed, staged and not, with a box to commit (see `git/source-control.md`).
+- **Left sidebar**: `Files` is the folder tree (lazy, right-click to create a file or folder). `Changes` lists files git reports as changed, staged and not, with a box to commit (see `git/source-control.md`). `Search` finds text in the repo's files with `git grep` (so ignored and binary files are skipped, untracked ones are included): a box with Match case, Match whole word and Use regular expression switches; it searches a moment after typing stops, or on Enter. Hits are grouped by file with the match highlighted; clicking one opens the file with the cursor on that line. Up to 1000 hits are shown. It needs a git repository.
   - Right-click an entry to rename it in place (Enter confirms, Escape cancels; a file's name is selected without its extension) or move it to the Trash after a confirmation. Renaming never overwrites an existing entry; changing only the case of a name works. Open files follow a rename, unsaved edits included, and close with a delete; the confirmation names files whose unsaved edits would be lost. Drag an entry onto a folder to move it there (a file under the pointer means the folder it sits in; the empty part of the tree is the repo root; a closed folder opens after a short hover; Escape cancels). It never overwrites, and a folder cannot go into itself, into `.git`, or into another repo open in NgyTree. Open files follow the move, and `⌘Z` takes back the latest moves (up to 50 per repo) while no text field, editor or terminal has the keys. Drag an entry onto a terminal to type its absolute path there. Moving to the Trash works on macOS; elsewhere it fails with a message and nothing is deleted. A folder that is, or holds, another repo open in NgyTree cannot be renamed or deleted from the tree, and neither can `.git` in any case. Renaming onto a file that is gone on disk but still open with unsaved edits is refused, so those edits are not dropped.
 - **Center**: tabs in two rows above one view.
   - Terminal row, always there: one tab per session of the repo. Each repo starts with a terminal in its root folder. `+` opens a menu: Terminal, Claude Code, Codex, Antigravity. An agent starts inside a login shell in the repo root (`claude`, `codex`, `agy`), and the shell takes over when the agent quits, so the tab stays.
@@ -54,6 +54,8 @@ A window holds several repos. Each repo has its own file tree and its own termin
 |---|---|
 | `⌘T` | New terminal in the current repo (other kinds from the `+` menu) |
 | `⌘O` | Open a folder as a repo |
+| `⌘P` | Go to file: a box to type part of a file name (or letters of its path in order) and open the best match; with no query the open files come first. Arrow keys pick, Enter opens, Esc closes |
+| `⇧⌘F` | Search in files: shows the left sidebar's Search view with the box focused |
 | `⌘1` / `⌘2` | Show the current terminal / the current file |
 | `⌘W` | Close the file tab on screen (terminal tabs close with `×` only, so an agent is never closed by accident) |
 | `⌘B` / `⇧⌘B` | Show or hide the files sidebar / the sessions sidebar |
@@ -82,7 +84,7 @@ Out of scope for the MVP: git worktree management, file watching (git status ref
 - The top bar's right end has, left to right: toggle the files sidebar, toggle the sessions sidebar, Settings.
 - A hidden sidebar keeps its state (open folders, expanded chats) but runs nothing: React `Activity` stops its effects, so file tree refresh on focus, chat history and transcript polling, and chat link polling pause until it shows again. On showing, the file tree reloads its open folders. Git status keeps polling, since the status bar, the editor's diff mode and file tabs use it.
 - Settings (applied as changed, saved in `localStorage` under `ngytree.appearance`):
-  - Menu labels: tab-like menus (Files / Changes in the left sidebar, Preview / Diff / Editor in the File tab) show their name, or only an icon (the name stays as the tooltip).
+  - Menu labels: tab-like menus (Files / Changes / Search in the left sidebar, Preview / Diff / Editor in the File tab) show their name, or only an icon (the name stays as the tooltip).
   - Background: a preset palette (Graphite, Midnight, Black, Ember, Forest, Slate). It sets the surface colours of the UI, terminals and editor; ANSI and git colours stay.
   - Interface text: font and size (11–16 px). Text and spacing are in `rem`, so the size scales the whole UI.
   - Code text: font and size (10–22 px) for terminals and the editor.

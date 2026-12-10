@@ -15,6 +15,8 @@ export interface SurfaceHandle {
   /** Opens find and replace. */
   replace: () => void;
   focus: () => void;
+  /** Puts the cursor at a place (1-based) and scrolls it into the middle of the view. */
+  reveal: (line: number, column: number) => void;
 }
 
 interface Props {
@@ -153,6 +155,13 @@ export function MonacoSurface({ mode, model, original, readOnly, onSave, onCurso
     find: () => run("actions.find"),
     replace: () => run("editor.action.startFindReplaceAction"),
     focus: () => active()?.focus(),
+    reveal: (line, column) => {
+      const ed = active();
+      if (!ed) return;
+      ed.setPosition({ lineNumber: line, column });
+      ed.revealLineInCenter(line);
+      ed.focus();
+    },
   }));
 
   return (

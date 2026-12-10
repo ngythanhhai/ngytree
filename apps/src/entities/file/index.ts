@@ -1,5 +1,8 @@
 export type { DirEntry, EncodingInfo, EntryKind, FileContent, FileStamp, TextFile } from "./model/types";
 export { useSelection } from "./model/selection";
+export type { Reveal } from "./model/selection";
+export { searchText, listFiles } from "./api/search";
+export type { SearchOptions, SearchMatch, SearchResult } from "./model/search";
 export { useDocs } from "./model/documents";
 export { openFilesOf, unsavedFilesOf, unsavedFilesUnder } from "./model/open-files";
 export { isAtOrUnder, movedPath } from "./model/paths";
