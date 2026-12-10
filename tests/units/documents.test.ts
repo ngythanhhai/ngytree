@@ -13,6 +13,12 @@ function fakeModel(initial: string) {
       version++;
     },
     getAlternativeVersionId: () => version,
+    /** Undo back to a version: Monaco gives the same alternative version id again. */
+    undoTo: (v: string, to: number) => {
+      text = v;
+      version = to;
+      listeners.forEach((l) => l());
+    },
     onDidChangeContent: (l: () => void) => void listeners.push(l),
     getEOL: () => "\n",
     getLanguageId: () => "plaintext",
@@ -23,6 +29,19 @@ function fakeModel(initial: string) {
       text = v;
       version++;
       listeners.forEach((l) => l());
+    },
+    // Single-line positions are enough here: column = offset + 1.
+    getPositionAt: (offset: number) => ({ lineNumber: 1, column: offset + 1 }),
+    pushStackElement: () => {},
+    edits: [] as Array<{ startColumn: number; endColumn: number; text: string }>,
+    pushEditOperations: (_sel: unknown, ops: Array<{ range: { startColumn: number; endColumn: number }; text: string }>) => {
+      for (const op of ops) {
+        model.edits.push({ ...op.range, text: op.text });
+        text = text.slice(0, op.range.startColumn - 1) + op.text + text.slice(op.range.endColumn - 1);
+      }
+      version++;
+      listeners.forEach((l) => l());
+      return null;
     },
   };
   return model;
@@ -261,5 +280,40 @@ describe("closing", () => {
     closeDocument("/r/q.txt");
     finish(text("old"));
     expect(await head).toBeNull();
+  });
+});
+
+describe("picking up disk changes in place", () => {
+  it("edits only the changed part, so the cursor and undo history stay", async () => {
+    readFile.mockResolvedValueOnce(text("hello world"));
+    await loadDocument("/r", "/r/s.txt");
+    fileStamp.mockResolvedValue({ size: 11, modified: 5000 });
+    readFile.mockResolvedValueOnce(text("hello there", { modified: 5000 }));
+    await refreshDocument("/r/s.txt");
+    const model = getModel("/r/s.txt") as unknown as { getValue: () => string; edits: unknown[] };
+    expect(model.getValue()).toBe("hello there");
+    expect(model.edits).toEqual([{ startLineNumber: 1, startColumn: 7, endLineNumber: 1, endColumn: 12, text: "there" }]);
+    expect(meta("/r/s.txt")?.dirty).toBe(false);
+  });
+
+  it("clears the changed-on-disk bar once the disk copy matches the editor again", async () => {
+    readFile.mockResolvedValueOnce(text("same"));
+    await loadDocument("/r", "/r/t.txt");
+    const model = getModel("/r/t.txt") as unknown as {
+      getAlternativeVersionId: () => number;
+      undoTo: (v: string, to: number) => void;
+    };
+    const saved = model.getAlternativeVersionId();
+    edit("/r/t.txt", "mine");
+    // A formatter rewrites the file with the same bytes: new stamp, same text.
+    fileStamp.mockResolvedValue({ size: 4, modified: 5000 });
+    await refreshDocument("/r/t.txt");
+    expect(meta("/r/t.txt")?.changedOnDisk).toBe(true);
+    // The user undoes back to the text on disk; nothing is left to decide.
+    model.undoTo("same", saved);
+    fileStamp.mockResolvedValue({ size: 4, modified: 6000 });
+    readFile.mockResolvedValueOnce(text("same", { modified: 6000 }));
+    await refreshDocument("/r/t.txt");
+    expect(meta("/r/t.txt")).toMatchObject({ dirty: false, changedOnDisk: false });
   });
 });

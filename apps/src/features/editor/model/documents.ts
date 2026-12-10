@@ -61,10 +61,40 @@ function syncDirty(path: string) {
   if (useDocs.getState().docs[path]?.dirty !== dirty) useDocs.getState().patch(path, { root: doc.root, dirty });
 }
 
-function apply(root: string, path: string, content: Text) {
+/**
+ * Replaces the model's text by editing only the part that differs, as one undo
+ * step. Unlike `setValue`, the cursor, selection and scroll position stay where
+ * they are when the change is elsewhere, and undo history survives.
+ */
+function replaceChanged(model: Model, text: string) {
+  const old = model.getValue();
+  if (old === text) return;
+  let start = 0;
+  while (start < old.length && start < text.length && old[start] === text[start]) start++;
+  let endOld = old.length;
+  let endNew = text.length;
+  while (endOld > start && endNew > start && old[endOld - 1] === text[endNew - 1]) {
+    endOld--;
+    endNew--;
+  }
+  const from = model.getPositionAt(start);
+  const to = model.getPositionAt(endOld);
+  const range = { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+  model.pushStackElement();
+  model.pushEditOperations([], [{ range, text: text.slice(start, endNew) }], () => null);
+  model.pushStackElement();
+}
+
+/**
+ * Puts read text into the file's model. `inPlace` keeps the view where it is
+ * (a change picked up from disk); otherwise the text is replaced outright (a
+ * reopen, where the encoding may differ).
+ */
+function apply(root: string, path: string, content: Text, inPlace = false) {
   let doc = docs.get(path);
   if (doc) {
-    doc.model.setValue(content.text);
+    if (inPlace) replaceChanged(doc.model, content.text);
+    else doc.model.setValue(content.text);
   } else {
     const model = monaco.editor.createModel(content.text, undefined, monaco.Uri.file(path));
     model.onDidChangeContent(() => syncDirty(path));
@@ -202,8 +232,13 @@ export async function refreshDocument(path: string): Promise<void> {
       return;
     }
     const same = content.text.replace(/\r\n/g, "\n") === doc.model.getValue().replace(/\r\n/g, "\n");
-    if (same) doc.stamp = stampOf(content);
-    else apply(doc.root, path, content);
+    if (same) {
+      doc.stamp = stampOf(content);
+      // Nothing is left to decide, such as after undoing back to the disk copy.
+      if (useDocs.getState().docs[path]?.changedOnDisk) useDocs.getState().patch(path, { root: doc.root, changedOnDisk: false });
+    } else {
+      apply(doc.root, path, content, true);
+    }
   } catch {
     /* the file may be mid-save or gone; keep what is on screen */
   } finally {

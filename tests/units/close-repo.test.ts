@@ -7,7 +7,7 @@ const { closeDocument, closeRepoSessions } = vi.hoisted(() => ({
 vi.mock("@/features/editor", () => ({ closeDocument }));
 vi.mock("@/entities/session", () => ({ closeRepoSessions }));
 
-import { useDocs, useSelection } from "@/entities/file";
+import { unsavedFilesOf, useDocs, useSelection } from "@/entities/file";
 import { useRepos } from "@/entities/repo";
 import { closeRepo } from "@/pages/workspace/model/close-repo";
 
@@ -36,5 +36,16 @@ describe("closeRepo", () => {
     expect(useSelection.getState().byRoot["/a"]).toBeUndefined();
     expect(useSelection.getState().byRoot["/b"]?.open).toEqual(["/b/y.ts"]);
     expect(useRepos.getState().repos.map((r) => r.id)).toEqual(["/b"]);
+  });
+});
+
+describe("unsavedFilesOf", () => {
+  it("warns about every unsaved file closing the repo would drop, nested repos included", () => {
+    // /a/inner is open as its own repo too; the file's document was opened from there.
+    useSelection.getState().open("/a", "/a/inner/x.ts");
+    useDocs.getState().patch("/a/inner/x.ts", { root: "/a/inner", dirty: true });
+    useDocs.getState().patch("/a/clean.ts", { root: "/a", dirty: false });
+    useDocs.getState().patch("/a/leftover.ts", { root: "/a", dirty: true });
+    expect(unsavedFilesOf("/a").sort()).toEqual(["/a/inner/x.ts", "/a/leftover.ts"]);
   });
 });

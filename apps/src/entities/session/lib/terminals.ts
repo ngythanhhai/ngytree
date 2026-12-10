@@ -22,6 +22,8 @@ const pending = new Map<number, { chunks: Uint8Array[]; bytes: number }>();
  * for (one left over from before a reload, say) must not grow memory forever.
  */
 const MAX_PENDING_BYTES = 1024 * 1024;
+/** Sessions with output waiting: only ones being started, so a few are plenty. */
+const MAX_PENDING_SESSIONS = 16;
 /** Sessions closed in the UI whose process has not reported its exit yet. */
 const closed = new Set<number>();
 
@@ -109,7 +111,7 @@ export function createTerminal(id: number): TerminalEntry {
     const title = raw.trim() || null;
     const { sessions, patch } = useSessions.getState();
     if (sessions.find((s) => s.id === id)?.title !== title) patch(id, { title });
-  })
+  });
 
   const entry: TerminalEntry = { term, fit, host: null };
   entries.set(id, entry);
@@ -135,6 +137,7 @@ export function writeOutput(id: number, base64: string) {
     entry.term.write(bytes);
     return;
   }
+  if (!pending.has(id) && pending.size >= MAX_PENDING_SESSIONS) pending.delete(pending.keys().next().value!);
   const queue = pending.get(id) ?? { chunks: [], bytes: 0 };
   queue.chunks.push(bytes);
   queue.bytes += bytes.length;
@@ -145,9 +148,11 @@ export function writeOutput(id: number, base64: string) {
 
 /**
  * Called when a session's process is gone. Returns true when the UI had already
- * closed it, so its exit needs no handling.
+ * closed it, so its exit needs no handling. Output of a session not added yet
+ * stays: a shell that dies at once still shows why when its terminal opens.
  */
 export function forgetEnded(id: number): boolean {
+  if (!closed.delete(id)) return false;
   pending.delete(id);
-  return closed.delete(id);
+  return true;
 }

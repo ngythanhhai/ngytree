@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { PlusIcon, XIcon } from "lucide-react";
-import { useDocs } from "@/entities/file";
+import { unsavedFilesOf } from "@/entities/file";
 import { useRepos, type Repo } from "@/entities/repo";
 import { useSessions } from "@/entities/session";
 import { basename, cn } from "@/shared/lib";
@@ -53,12 +53,8 @@ function RepoTab({ repo, active, unread, onClose }: { repo: Repo; active: boolea
   );
 }
 
-/** Files of the repo with unsaved edits. Read when asked, so typing does not re-render the bar. */
-function unsavedOf(repo: Repo): string[] {
-  return Object.values(useDocs.getState().docs)
-    .filter((d) => d?.root === repo.path && d.dirty)
-    .map((d) => basename(d!.path));
-}
+/** Names of the repo's files with unsaved edits. Read when asked, so typing does not re-render the bar. */
+const unsavedOf = (repo: Repo) => unsavedFilesOf(repo.path).map(basename);
 
 /**
  * The top bar: one tab per repo, "+" to open a folder, and `actions` at the right end.
