@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { moveItem } from "@/shared/lib";
 
 interface Selected {
   /** The file on screen in this repo's file row, if any. */
@@ -16,6 +17,8 @@ interface SelectionState {
   /** Closes a tab. The neighbour to its right, else to its left, is shown instead. */
   close: (root: string, path: string) => void;
   clear: (root: string) => void;
+  /** Moves tab `path` just before tab `target`, or just after it with `after`. */
+  move: (root: string, path: string, target: string, after: boolean) => void;
 }
 
 let seq = 0;
@@ -45,4 +48,10 @@ export const useSelection = create<SelectionState>((set) => ({
       return { byRoot: { ...s.byRoot, [root]: { path: shown, open, seq: prev.seq } } };
     }),
   clear: (root) => set((s) => ({ byRoot: { ...s.byRoot, [root]: undefined } })),
+  move: (root, path, target, after) =>
+    set((s) => {
+      const prev = s.byRoot[root];
+      if (!prev) return s;
+      return { byRoot: { ...s.byRoot, [root]: { ...prev, open: moveItem(prev.open, path, target, after) } } };
+    }),
 }));

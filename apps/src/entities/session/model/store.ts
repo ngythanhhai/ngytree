@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { moveItem } from "@/shared/lib";
 import { kindInfo, type SessionKind } from "./kinds";
 
 export interface Session {
@@ -28,6 +29,8 @@ interface SessionsState {
   remove: (id: number) => void;
   patch: (id: number, change: Partial<Session>) => void;
   setActive: (repoId: string, id: number) => void;
+  /** Moves session `id` just before session `target`, or just after it with `after`. */
+  move: (id: number, target: number, after: boolean) => void;
   markAutoStarted: (repoId: string) => void;
   clearAutoStarted: (repoId: string) => void;
   setVisible: (id: number | null) => void;
@@ -62,6 +65,13 @@ export const useSessions = create<SessionsState>((set) => ({
       activeByRepo: { ...s.activeByRepo, [repoId]: id },
       sessions: s.sessions.map((x) => (x.id === id ? { ...x, unread: false } : x)),
     })),
+  move: (id, target, after) =>
+    set((s) => {
+      const item = s.sessions.find((x) => x.id === id);
+      const other = s.sessions.find((x) => x.id === target);
+      if (!item || !other || item.repoId !== other.repoId) return s;
+      return { sessions: moveItem(s.sessions, item, other, after) };
+    }),
   markAutoStarted: (repoId) => set((s) => ({ autoStarted: { ...s.autoStarted, [repoId]: true } })),
   clearAutoStarted: (repoId) =>
     set((s) => {
