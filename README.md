@@ -8,7 +8,7 @@ Vietnamese version: [README_vi.md](README_vi.md)
 
 - macOS 10.15 or later (the primary target; Windows and Linux are untested)
 - Xcode command line tools: `xcode-select --install`
-- Rust via [rustup](https://rustup.rs) (1.77.2 or later)
+- Rust via [rustup](https://rustup.rs) (1.85 or later, for edition 2024)
 - Node.js (current LTS or later) and pnpm 10.x
 - Git 2.5 or later
 

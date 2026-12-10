@@ -8,7 +8,7 @@ English version: [README.md](README.md)
 
 - macOS 10.15 trở lên (nền tảng chính; Windows và Linux chưa được thử)
 - Xcode command line tools: `xcode-select --install`
-- Rust qua [rustup](https://rustup.rs) (1.77.2 trở lên)
+- Rust qua [rustup](https://rustup.rs) (1.85 trở lên, vì edition 2024)
 - Node.js (LTS hiện tại trở lên) và pnpm 10.x
 - Git 2.5 trở lên
 
