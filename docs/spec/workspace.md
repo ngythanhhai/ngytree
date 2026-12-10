@@ -46,6 +46,8 @@ A window holds several repos. Each repo has its own file tree and its own termin
 | `⌘O` | Open a folder as a repo |
 | `⌘1` / `⌘2` | Show the current terminal / the current file |
 | `⌘W` | Close the file tab on screen (terminal tabs close with `×` only, so an agent is never closed by accident) |
+| `⌘B` / `⇧⌘B` | Show or hide the files sidebar / the sessions sidebar |
+| `⌘,` | Settings |
 | `⌘⇧[` / `⌘⇧]` | Previous / next repo |
 | `⌘S` | Save (in the editor) |
 | `⌘F` / `⌥⌘F` | Find / find and replace (Monaco, regex supported) |
@@ -62,3 +64,14 @@ On other systems the app shortcuts use `Ctrl+Shift` instead of `⌘`, so `Ctrl` 
 - When the window regains focus, open files that were not edited are re-read from disk.
 
 Out of scope for the MVP: git worktree management, rename and delete in the tree, file watching (git status refreshes every few seconds and on window focus), terminal split panes.
+
+## Settings and sidebars
+
+- The top bar's right end has, left to right: toggle the files sidebar, toggle the sessions sidebar, Settings.
+- A hidden sidebar keeps its state (open folders, expanded chats) but runs nothing: React `Activity` stops its effects, so file tree refresh on focus, chat history and transcript polling, and chat link polling pause until it shows again. On showing, the file tree reloads its open folders. Git status keeps polling, since the status bar, the editor's diff mode and file tabs use it.
+- Settings (applied as changed, saved in `localStorage` under `ngytree.appearance`):
+  - Background: a preset palette (Graphite, Midnight, Black, Ember, Forest, Slate). It sets the surface colours of the UI, terminals and editor; ANSI and git colours stay.
+  - Interface text: font and size (11–16 px). Text and spacing are in `rem`, so the size scales the whole UI.
+  - Code text: font and size (10–22 px) for terminals and the editor.
+  - Fonts: the list shows the fonts this machine has (detected by measuring text), plus "Other font…" to type any installed font by name.
+

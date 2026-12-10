@@ -70,7 +70,7 @@ function TabItem({
         }
       }}
       className={cn(
-        "group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2.5 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
+        "group/tab relative flex h-full max-w-56 min-w-0 shrink-0 cursor-default items-center gap-1.5 rounded-md pr-1 pl-2.5 text-[0.78125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/60 focus-visible:ring-inset",
         current && onScreen
           ? "bg-repo/15 text-foreground ring-1 ring-repo/45 ring-inset"
           : current
@@ -80,7 +80,7 @@ function TabItem({
     >
       {icon}
       <span className="min-w-0 truncate">{label}</span>
-      {hint && <span className="min-w-0 shrink truncate text-[11px] text-dim">{hint}</span>}
+      {hint && <span className="min-w-0 shrink truncate text-[0.6875rem] text-dim">{hint}</span>}
       <span className="relative grid size-5 shrink-0 place-items-center">
         {trailing && <span className="group-hover/tab:invisible">{trailing}</span>}
         <button

@@ -26,7 +26,7 @@ function DialogContent({ className, children, ...props }: DialogPrimitive.Popup.
 }
 
 function DialogTitle({ className, ...props }: React.ComponentProps<typeof DialogPrimitive.Title>) {
-  return <DialogPrimitive.Title className={cn("text-[13px] font-medium", className)} {...props} />;
+  return <DialogPrimitive.Title className={cn("text-[0.8125rem] font-medium", className)} {...props} />;
 }
 
 function DialogClose({ className }: { className?: string }) {

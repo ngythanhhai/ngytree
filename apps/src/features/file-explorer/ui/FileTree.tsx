@@ -40,7 +40,7 @@ const TreeRow = memo(function TreeRow({ name, path, isDir, depth, open, selected
         title={path}
         onClick={() => onActivate(path, isDir)}
         className={cn(
-          "flex h-6 cursor-default items-center gap-1.5 rounded-sm pr-2 text-[12.5px]",
+          "flex h-6 cursor-default items-center gap-1.5 rounded-sm pr-2 text-[0.78125rem]",
           selected ? "bg-accent text-foreground" : "hover:bg-accent/50",
           change?.kind === "deleted" && "line-through",
         )}
@@ -63,7 +63,7 @@ const TreeRow = memo(function TreeRow({ name, path, isDir, depth, open, selected
         )}
         <span className={cn("min-w-0 flex-1 truncate", badge ? badge.tone : "text-foreground/90")}>{name}</span>
         {badge && (
-          <span className={cn("shrink-0 font-mono text-[11px]", badge.tone)} title={badge.label}>
+          <span className={cn("shrink-0 font-mono text-[0.6875rem]", badge.tone)} title={badge.label}>
             {badge.letter}
           </span>
         )}
@@ -150,12 +150,12 @@ export function FileTree({
         }
       >
         {tree.rootError ? (
-          <p className="px-3 py-4 text-[12.5px] text-destructive select-text">{tree.rootError}</p>
+          <p className="px-3 py-4 text-[0.78125rem] text-destructive select-text">{tree.rootError}</p>
         ) : (
           <>
             {rows}
             {active && tree.loaded && tree.rows.length === 0 && !tree.creating && (
-              <p className="px-3 py-6 text-center text-[12.5px] text-dim">This folder is empty. Right-click to add a file.</p>
+              <p className="px-3 py-6 text-center text-[0.78125rem] text-dim">This folder is empty. Right-click to add a file.</p>
             )}
           </>
         )}

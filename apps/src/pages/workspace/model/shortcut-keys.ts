@@ -4,6 +4,9 @@ export type ShortcutAction =
   | "showTerminal"
   | "showFile"
   | "closeTab"
+  | "toggleLeft"
+  | "toggleRight"
+  | "openSettings"
   | "previousRepo"
   | "nextRepo";
 
@@ -32,6 +35,13 @@ export function matchShortcut(e: KeyInfo, isMac: boolean): ShortcutAction | null
       return plain ? "showFile" : null;
     case "KeyW":
       return plain ? "closeTab" : null;
+    case "KeyB":
+      // Cmd+B and Cmd+Shift+B on macOS. Elsewhere Ctrl+Shift+B is the plain combo and
+      // a bare Ctrl+B belongs to the shell, so the right sidebar has no key there.
+      if (plain) return "toggleLeft";
+      return isMac ? "toggleRight" : null;
+    case "Comma":
+      return plain ? "openSettings" : null;
     case "BracketLeft":
       return e.shiftKey ? "previousRepo" : null;
     case "BracketRight":

@@ -59,13 +59,13 @@ function SessionRow({
           }
         }}
         className={cn(
-          "group flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+          "group flex h-8 items-center gap-2 rounded-md px-2 text-[0.78125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
           active ? "bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/50 hover:text-foreground",
         )}
       >
         <Dot session={s} />
         <span className="min-w-0 flex-1 truncate">{sessionName(s)}</span>
-        {s.status === "exited" && <span className="text-[11px] text-dim">{s.exitCode ? `exit ${s.exitCode}` : "exited"}</span>}
+        {s.status === "exited" && <span className="text-[0.6875rem] text-dim">{s.exitCode ? `exit ${s.exitCode}` : "exited"}</span>}
         {hasChat && (
           <button
             type="button"
@@ -147,7 +147,7 @@ export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => vo
           />
         ))}
         {sessions.length === 0 && (
-          <li className="px-2 py-6 text-center text-[12.5px] text-dim">No sessions in {repo.name}</li>
+          <li className="px-2 py-6 text-center text-[0.78125rem] text-dim">No sessions in {repo.name}</li>
         )}
       </ul>
     </div>

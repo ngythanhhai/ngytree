@@ -37,11 +37,17 @@
   --deleted: #f0707a;
   --renamed: #9aa7ff;
   --conflict: #e87ad0;
+
+  /* Set from Settings (shared/config/appearance.ts); these are the defaults. */
+  --ui-font: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --code-font: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  /* Text and spacing are in rem, so this scales the whole UI; 16px = 13px text. */
+  --ui-root-size: 16px;
 }
 
 @theme inline {
-  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono Variable", ui-monospace, "SF Mono", Menlo, monospace;
+  --font-sans: var(--ui-font);
+  --font-mono: var(--code-font);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -83,8 +89,11 @@
   #root {
     @apply h-full;
   }
+  html {
+    font-size: var(--ui-root-size);
+  }
   body {
-    @apply overflow-hidden bg-background font-sans text-[13px] text-foreground antialiased select-none;
+    @apply overflow-hidden bg-background font-sans text-[0.8125rem] text-foreground antialiased select-none;
   }
   /*
    * overflow-hidden still lets code scroll the page. WebKit reveals a focused element by

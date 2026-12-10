@@ -49,7 +49,7 @@ const Row = memo(function Row({
         className="flex min-h-7 cursor-default items-start gap-1.5 rounded-md py-[5px] pr-1 pl-3 outline-none hover:bg-accent/50 focus-visible:ring-2 focus-visible:ring-ring/60"
       >
         {isAction ? (
-          <span className="flex min-w-0 flex-1 items-baseline gap-1.5 font-mono text-[11px] leading-[17px]">
+          <span className="flex min-w-0 flex-1 items-baseline gap-1.5 font-mono text-[0.6875rem] leading-[17px]">
             {entry.kind === "tool" && <span className="shrink-0 text-dim">{entry.tool}</span>}
             {entry.kind === "shell" && <span className="shrink-0 text-modified">$</span>}
             <span className={cn("min-w-0 truncate", entry.kind === "shell" ? "text-foreground" : "text-muted-foreground")}>
@@ -59,14 +59,14 @@ const Row = memo(function Row({
         ) : (
           <span
             className={cn(
-              "line-clamp-2 min-w-0 flex-1 text-[12px] leading-[17px] break-words",
+              "line-clamp-2 min-w-0 flex-1 text-[0.75rem] leading-[17px] break-words",
               entry.kind === "user" ? "text-foreground" : "text-muted-foreground",
             )}
           >
             {preview}
           </span>
         )}
-        {time && <span className="shrink-0 pt-px text-[10.5px] leading-4 text-dim tabular-nums">{time}</span>}
+        {time && <span className="shrink-0 pt-px text-[0.65625rem] leading-4 text-dim tabular-nums">{time}</span>}
         {entry.command && (
           <CopyButton
             text={entry.command}
@@ -98,7 +98,7 @@ export function ChatTimeline({ chat }: { chat: ChatRef }) {
   if (!state || state.status === "loading") {
     body = <TimelineSkeleton />;
   } else if (!state.entries.length) {
-    body = <p className="py-1.5 pl-[30px] text-[11.5px] text-dim">No messages yet</p>;
+    body = <p className="py-1.5 pl-[30px] text-[0.71875rem] text-dim">No messages yet</p>;
   } else {
     const { entries, title } = state;
     // Entries before `start` are behind "Show earlier".
@@ -111,7 +111,7 @@ export function ChatTimeline({ chat }: { chat: ChatRef }) {
           <button
             type="button"
             onClick={() => setShown((n) => n + PAGE)}
-            className="mb-0.5 ml-[18px] rounded-md px-3 py-1 text-[11.5px] text-dim outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
+            className="mb-0.5 ml-[18px] rounded-md px-3 py-1 text-[0.71875rem] text-dim outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60"
           >
             Show {Math.min(PAGE, start)} earlier of {start}
           </button>

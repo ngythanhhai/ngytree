@@ -24,7 +24,7 @@ function Message({ title, children }: { title: string; children?: React.ReactNod
   return (
     <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 px-8 text-center">
       <p className="font-medium">{title}</p>
-      {children && <div className="max-w-md text-[12.5px] text-muted-foreground select-text">{children}</div>}
+      {children && <div className="max-w-md text-[0.78125rem] text-muted-foreground select-text">{children}</div>}
     </div>
   );
 }
@@ -102,7 +102,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         <div>
           <FileTextIcon className="mx-auto mb-3 size-8 text-dim" />
           <p>Pick a file in the explorer to open it here.</p>
-          <p className="mt-1 text-[12px] text-dim">Changed files open as a diff against HEAD.</p>
+          <p className="mt-1 text-[0.75rem] text-dim">Changed files open as a diff against HEAD.</p>
         </div>
       </div>
     );
@@ -125,8 +125,8 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         <div className="flex min-w-0 flex-1 items-baseline gap-2" title={path}>
           <span className="shrink-0 font-medium">{basename(path)}</span>
           {meta?.dirty && <span className="size-2 shrink-0 translate-y-px self-center rounded-full bg-modified" title="Unsaved changes" />}
-          {badge && <span className={cn("shrink-0 text-[11.5px]", badge.tone)}>{badge.label}</span>}
-          {relDir && <span className="min-w-0 truncate text-[11.5px] text-dim">{relDir}</span>}
+          {badge && <span className={cn("shrink-0 text-[0.71875rem]", badge.tone)}>{badge.label}</span>}
+          {relDir && <span className="min-w-0 truncate text-[0.71875rem] text-dim">{relDir}</span>}
         </div>
 
         {canDiff && !deleted && (
@@ -143,7 +143,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
                 aria-pressed={mode === value}
                 onClick={() => setOverride({ path, mode: value })}
                 className={cn(
-                  "flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-[12px]",
+                  "flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-[0.75rem]",
                   mode === value ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
                 )}
               >
@@ -177,7 +177,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
       </div>
 
       {meta?.lossy && (
-        <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[12.5px] text-modified">
+        <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[0.78125rem] text-modified">
           <TriangleAlertIcon className="size-4 shrink-0" />
           Some bytes are not valid {meta.encoding}. The file is read-only. Pick another encoding above.
         </div>

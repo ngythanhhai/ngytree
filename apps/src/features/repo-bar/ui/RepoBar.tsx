@@ -52,7 +52,8 @@ function RepoTab({ repo, active, unread, onClose }: { repo: Repo; active: boolea
   );
 }
 
-export function RepoBar() {
+/** The top bar: one tab per repo, "+" to open a folder, and `actions` at the right end. */
+export function RepoBar({ actions }: { actions?: React.ReactNode }) {
   const repos = useRepos((s) => s.repos);
   const activeId = useRepos((s) => s.activeId);
   const remove = useRepos((s) => s.remove);
@@ -88,6 +89,7 @@ export function RepoBar() {
       >
         <PlusIcon className="size-4" />
       </button>
+      {actions && <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-2">{actions}</div>}
 
       <AlertDialog open={closing !== null} onOpenChange={(open) => !open && setClosing(null)}>
         <AlertDialogContent>

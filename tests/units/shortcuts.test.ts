@@ -19,6 +19,14 @@ describe("matchShortcut on macOS", () => {
     expect(matchShortcut(key("KeyW", { metaKey: true }), true)).toBe("closeTab");
   });
 
+  it("toggles the sidebars and opens settings", () => {
+    expect(matchShortcut(key("KeyB", { metaKey: true }), true)).toBe("toggleLeft");
+    expect(matchShortcut(key("KeyB", { metaKey: true, shiftKey: true }), true)).toBe("toggleRight");
+    expect(matchShortcut(key("Comma", { metaKey: true }), true)).toBe("openSettings");
+    expect(matchShortcut(key("KeyB", { ctrlKey: true }), false)).toBeNull();
+    expect(matchShortcut(key("KeyB", { ctrlKey: true, shiftKey: true }), false)).toBe("toggleLeft");
+  });
+
   it("leaves Ctrl keys to the shell", () => {
     expect(matchShortcut(key("KeyT", { ctrlKey: true }), true)).toBeNull();
     expect(matchShortcut(key("KeyO", { ctrlKey: true }), true)).toBeNull();

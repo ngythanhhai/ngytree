@@ -8,7 +8,7 @@ function EntryBody({ entry }: { entry: ChatEntry }) {
   if (entry.kind === "user" || entry.kind === "assistant") return <Markdown source={entry.text} />;
   if (entry.kind === "shell") return <CodeBlock code={entry.command ?? entry.text} lang="sh" />;
   return (
-    <div className="text-[13px] text-foreground/90">
+    <div className="text-[0.8125rem] text-foreground/90">
       {entry.text && entry.text !== entry.command && <p className="mb-2">{entry.text}</p>}
       {entry.command && <CodeBlock code={entry.command} lang="sh" />}
       {entry.detail && <CodeBlock code={entry.detail} lang="json" />}
@@ -60,7 +60,7 @@ export function EntryDialog({
                 {entryLabel(entry, provider)}
                 <span className="ml-2 font-normal text-dim">{title}</span>
               </DialogTitle>
-              <span className="ml-auto shrink-0 text-[11.5px] text-dim tabular-nums">
+              <span className="ml-auto shrink-0 text-[0.71875rem] text-dim tabular-nums">
                 {at && <span className="mr-3">{at}</span>}
                 {index + 1} of {entries.length}
               </span>
@@ -85,7 +85,7 @@ export function EntryDialog({
               <ErrorBoundary
                 key={entry.id}
                 area="Chat entry"
-                fallback={<p className="text-[13px] text-muted-foreground">This message could not be shown.</p>}
+                fallback={<p className="text-[0.8125rem] text-muted-foreground">This message could not be shown.</p>}
               >
                 <EntryBody entry={entry} />
               </ErrorBoundary>

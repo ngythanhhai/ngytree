@@ -1,9 +1,11 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { PanelLeftDashedIcon, PanelLeftIcon, PanelRightDashedIcon, PanelRightIcon, SettingsIcon } from "lucide-react";
 import { ChatHistory } from "@/features/chat-history";
 import { FileTab, preloadEditor } from "@/features/editor";
 import { FileExplorer } from "@/features/file-explorer";
 import { openRepoFolder, RepoBar } from "@/features/repo-bar";
 import { SessionList } from "@/features/session-list";
+import { SettingsDialog } from "@/features/settings";
 import { StatusBar } from "@/features/status-bar";
 import { TerminalHost } from "@/features/terminal";
 import { useChatLinkPolling } from "@/entities/chat";
@@ -13,12 +15,43 @@ import { startSession, useSessions } from "@/entities/session";
 import { cn, usePanelWidth } from "@/shared/lib";
 import { ErrorBoundary, ResizeHandle } from "@/shared/ui";
 import { requestCloseFile } from "../model/close-file";
+import { useLayout } from "../model/layout";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
 import { EmptyState } from "./EmptyState";
 
 /** How long after start the editor starts loading in the background. */
 const PRELOAD_EDITOR_MS = 1500;
+
+function BarButton({
+  label,
+  hint,
+  pressed,
+  onClick,
+  children,
+}: {
+  label: string;
+  hint: string;
+  pressed?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      aria-pressed={pressed}
+      title={`${label} (${hint})`}
+      onClick={onClick}
+      className={cn(
+        "grid size-7 place-items-center rounded-md outline-none hover:bg-accent hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/60",
+        pressed === false ? "text-dim" : "text-muted-foreground",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
 
 export function WorkspacePage() {
   const repos = useRepos((s) => s.repos);
@@ -29,6 +62,10 @@ export function WorkspacePage() {
   const [fileTabUsed, setFileTabUsed] = useState(false);
   const left = usePanelWidth("files", 264, 180, 480, "right");
   const right = usePanelWidth("sessions", 272, 160, 560, "left");
+  const showLeft = useLayout((s) => s.left);
+  const showRight = useLayout((s) => s.right);
+  const toggle = useLayout((s) => s.toggle);
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   useGitPolling(repo?.path ?? null);
 
@@ -38,7 +75,8 @@ export function WorkspacePage() {
     const timer = setTimeout(preloadEditor, PRELOAD_EDITOR_MS);
     return () => clearTimeout(timer);
   }, []);
-  useChatLinkPolling(useSessions((s) => s.sessions.some((x) => x.status === "running")));
+  // Chat links only feed the right sidebar, so they wait while it is hidden.
+  useChatLinkPolling(useSessions((s) => s.sessions.some((x) => x.status === "running")) && showRight);
 
   const selection = useSelection((s) => (repo ? s.byRoot[repo.path] : undefined));
   const seen = useRef<{ repoId: string | null; seq: number | undefined }>({ repoId: null, seq: undefined });
@@ -88,25 +126,48 @@ export function WorkspacePage() {
         const shown = repo ? useSelection.getState().byRoot[repo.path]?.path : undefined;
         if (repo && shown && tabRef.current === "file") requestCloseFile(repo.path, shown);
       },
+      toggleLeft: () => toggle("left"),
+      toggleRight: () => toggle("right"),
+      openSettings: () => setSettingsOpen(true),
       previousRepo: () => step(-1),
       nextRepo: () => step(1),
     };
-  }, [repo, setActive]);
+  }, [repo, setActive, toggle]);
   useShortcuts(shortcuts);
 
   return (
     <div className="flex h-full flex-col">
-      <RepoBar />
+      <RepoBar
+        actions={
+          <>
+            <BarButton label="Files sidebar" hint="⌘B" pressed={showLeft} onClick={() => toggle("left")}>
+              {showLeft ? <PanelLeftIcon className="size-4" /> : <PanelLeftDashedIcon className="size-4" />}
+            </BarButton>
+            <BarButton label="Sessions sidebar" hint="⇧⌘B" pressed={showRight} onClick={() => toggle("right")}>
+              {showRight ? <PanelRightIcon className="size-4" /> : <PanelRightDashedIcon className="size-4" />}
+            </BarButton>
+            <BarButton label="Settings" hint="⌘," onClick={() => setSettingsOpen(true)}>
+              <SettingsIcon className="size-4" />
+            </BarButton>
+          </>
+        }
+      />
       {!repo ? (
         <EmptyState />
       ) : (
         <div className="flex min-h-0 flex-1" style={{ "--repo": `oklch(0.78 0.13 ${repo.hue})` } as React.CSSProperties}>
-          <aside className="relative flex shrink-0 flex-col border-r bg-panel" style={{ width: left.width }}>
-            {repos.map((r) => (
-              <FileExplorer key={r.id} repo={r} active={r.id === repo.id} />
-            ))}
-            <ResizeHandle onPointerDown={left.onPointerDown} className="-right-[3px]" />
-          </aside>
+          {/*
+            A hidden sidebar keeps its state (open folders, expanded chats), but
+            Activity stops its effects: no polling or listeners until it shows again.
+          */}
+          <Activity mode={showLeft ? "visible" : "hidden"}>
+            <aside className="relative flex shrink-0 flex-col border-r bg-panel" style={{ width: left.width }}>
+              {repos.map((r) => (
+                <FileExplorer key={r.id} repo={r} active={r.id === repo.id} />
+              ))}
+              <ResizeHandle onPointerDown={left.onPointerDown} className="-right-[3px]" />
+            </aside>
+          </Activity>
 
           <main className="flex min-w-0 flex-1 flex-col">
             <CenterTabs repo={repo} tab={view} onChange={setTab} />
@@ -124,16 +185,19 @@ export function WorkspacePage() {
             </div>
           </main>
 
-          <aside className="relative flex shrink-0 flex-col border-l bg-panel" style={{ width: right.width }}>
-            <ResizeHandle onPointerDown={right.onPointerDown} className="-left-[3px]" />
-            <SessionList repo={repo} onSelect={() => setTab("terminal")} />
-            <ErrorBoundary key={repo.path} area="Chat history">
-              <ChatHistory cwd={repo.path} />
-            </ErrorBoundary>
-          </aside>
+          <Activity mode={showRight ? "visible" : "hidden"}>
+            <aside className="relative flex shrink-0 flex-col border-l bg-panel" style={{ width: right.width }}>
+              <ResizeHandle onPointerDown={right.onPointerDown} className="-left-[3px]" />
+              <SessionList repo={repo} onSelect={() => setTab("terminal")} />
+              <ErrorBoundary key={repo.path} area="Chat history">
+                <ChatHistory cwd={repo.path} />
+              </ErrorBoundary>
+            </aside>
+          </Activity>
         </div>
       )}
       <StatusBar repo={repo} showFile={view === "file"} />
+      <SettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
     </div>
   );
 }

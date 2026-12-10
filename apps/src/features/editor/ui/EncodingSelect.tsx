@@ -41,14 +41,14 @@ export function EncodingSelect({
         size="sm"
         aria-label="Reopen with encoding"
         title={detected ? "Encoding was detected. Pick another to reopen the file with it." : "Reopen the file with another encoding"}
-        className="min-w-28 font-mono text-[12px]"
+        className="min-w-28 font-mono text-[0.75rem]"
       >
         <SelectValue placeholder="Encoding">{(v: string | null) => v ?? "Encoding"}</SelectValue>
       </SelectTrigger>
       <SelectContent align="end" alignItemWithTrigger={false} className="min-w-72">
         {items.map((e) => (
           <SelectItem key={e.name} value={e.name} className="pr-8">
-            <span className="font-mono text-[12px]">{e.name}</span>
+            <span className="font-mono text-[0.75rem]">{e.name}</span>
             <span className="ml-2 text-dim">{e.label}</span>
           </SelectItem>
         ))}
