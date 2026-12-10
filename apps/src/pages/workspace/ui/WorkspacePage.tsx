@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { ChatHistory } from "@/features/chat-history";
-import { FileTab } from "@/features/editor";
+import { FileTab, preloadEditor } from "@/features/editor";
 import { FileExplorer } from "@/features/file-explorer";
 import { openRepoFolder, RepoBar } from "@/features/repo-bar";
 import { SessionList } from "@/features/session-list";
@@ -16,6 +16,9 @@ import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
 import { EmptyState } from "./EmptyState";
 
+/** How long after start the editor starts loading in the background. */
+const PRELOAD_EDITOR_MS = 1500;
+
 export function WorkspacePage() {
   const repos = useRepos((s) => s.repos);
   const repo = useActiveRepo();
@@ -27,6 +30,13 @@ export function WorkspacePage() {
   const right = usePanelWidth("sessions", 272, 160, 560, "left");
 
   useGitPolling(repo?.path ?? null);
+
+  // Load the editor in the background once the window has settled, so the first
+  // file opens straight away. WebKit has no requestIdleCallback; a delay will do.
+  useEffect(() => {
+    const timer = setTimeout(preloadEditor, PRELOAD_EDITOR_MS);
+    return () => clearTimeout(timer);
+  }, []);
   useChatLinkPolling(useSessions((s) => s.sessions.some((x) => x.status === "running")));
 
   const selection = useSelection((s) => (repo ? s.byRoot[repo.path] : undefined));
