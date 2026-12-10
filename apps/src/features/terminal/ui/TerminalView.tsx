@@ -20,11 +20,14 @@ export function TerminalView({
   id,
   place,
   focused,
+  dropping = false,
   onFocusPane,
 }: {
   id: number;
   place: Place;
   focused: boolean;
+  /** Files are being dragged over this terminal. */
+  dropping?: boolean;
   onFocusPane?: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -91,11 +94,18 @@ export function TerminalView({
     <div
       className={cn("absolute inset-y-0", place.kind === "full" && "inset-x-0", !shown && "hidden")}
       style={placeStyle(place)}
+      data-terminal-id={id}
       onPointerDownCapture={() => {
         if (split && !focused) onFocusPane?.();
       }}
     >
       <div ref={ref} className="absolute inset-0" />
+      {dropping && (
+        <span
+          aria-hidden
+          className="pointer-events-none absolute inset-0 z-10 rounded-sm bg-primary/5 ring-2 ring-primary/60 ring-inset"
+        />
+      )}
       {split && (
         <span
           aria-hidden

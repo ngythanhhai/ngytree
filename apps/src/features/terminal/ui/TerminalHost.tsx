@@ -3,6 +3,7 @@ import { PlusIcon, TerminalSquareIcon } from "lucide-react";
 import { NewSessionMenu, panesOf, useSessions } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { Button } from "@/shared/ui/button";
+import { useFileDrop } from "../model/useFileDrop";
 import { TerminalView, type Place } from "./TerminalView";
 
 /**
@@ -18,6 +19,7 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
   const hasActive = sessions.some((s) => s.id === activeId);
   const panes = panesOf(activeId, split);
   const hostRef = useRef<HTMLDivElement>(null);
+  const dropTarget = useFileDrop(visible && repo ? repo.id : null);
 
   const placeOf = (id: number): Place => {
     if (!visible || !repo) return { kind: "hidden" };
@@ -62,6 +64,7 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
           id={s.id}
           place={placeOf(s.id)}
           focused={s.id === activeId}
+          dropping={s.id === dropTarget}
           onFocusPane={() => repo && useSessions.getState().setActive(repo.id, s.id)}
         />
       ))}
