@@ -71,6 +71,12 @@ describe("zoom", () => {
     expect(fitScale(100, 50, 0, 0)).toBe(1);
   });
 
+  it("enlarges a vector image to fit, within the zoom limit", () => {
+    expect(fitScale(24, 24, 480, 600, true)).toBe(20);
+    expect(fitScale(2000, 1000, 1000, 1000, true)).toBe(0.5);
+    expect(fitScale(1, 1, 5000, 5000, true)).toBe(MAX_ZOOM);
+  });
+
   it("steps between stops, from any scale", () => {
     expect(stepZoom(1, 1)).toBe(1.25);
     expect(stepZoom(1, -1)).toBe(0.75);

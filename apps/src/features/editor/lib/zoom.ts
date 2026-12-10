@@ -12,8 +12,12 @@ export function stepZoom(scale: number, direction: 1 | -1): number {
   return next ?? (direction > 0 ? MAX_ZOOM : MIN_ZOOM);
 }
 
-/** The scale that fits a `width` × `height` image in a `boxWidth` × `boxHeight` box. Never enlarges. */
-export function fitScale(width: number, height: number, boxWidth: number, boxHeight: number): number {
+/**
+ * The scale that fits a `width` × `height` image in a `boxWidth` × `boxHeight` box.
+ * Only a vector image is enlarged: it stays sharp, while a small bitmap would blur.
+ */
+export function fitScale(width: number, height: number, boxWidth: number, boxHeight: number, vector = false): number {
   if (width <= 0 || height <= 0 || boxWidth <= 0 || boxHeight <= 0) return 1;
-  return clampZoom(Math.min(1, boxWidth / width, boxHeight / height));
+  const fit = Math.min(boxWidth / width, boxHeight / height);
+  return clampZoom(vector ? fit : Math.min(1, fit));
 }

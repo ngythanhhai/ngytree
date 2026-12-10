@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { fileStamp, mediaUrl, type MediaKind } from "@/entities/file";
+import { fileStamp, isTextMedia, mediaUrl, type MediaKind } from "@/entities/file";
 import { errorMessage, revealInFileManager } from "@/shared/api";
 import { toast } from "@/shared/lib";
 import { Button } from "@/shared/ui/button";
@@ -154,7 +154,7 @@ export function MediaView({
     const shared = { src: url, size: source.size, toolbar, visible, focusKey, claimFocus, onError: () => setFailed(url) };
     body =
       kind === "image" ? (
-        <ImageView {...shared} dirty={dirty} />
+        <ImageView {...shared} vector={isTextMedia(path)} dirty={dirty} />
       ) : kind === "video" ? (
         <VideoView {...shared} />
       ) : (

@@ -66,11 +66,13 @@ function Segment({ pressed, onClick, title, children }: { pressed: boolean; onCl
 /**
  * An image fitted to the view, or zoomed: buttons, `+` `-` `0` `1`, ⌘ or Ctrl with the
  * wheel, or a pinch. Double-click switches between fit and actual size; drag to pan.
- * Its controls go into `toolbar`, the File tab's header.
+ * Its controls go into `toolbar`, the File tab's header. A `vector` image (SVG) is
+ * enlarged to fit, so a 24 px icon fills the view.
  */
 export function ImageView({
   src,
   size,
+  vector,
   dirty,
   toolbar,
   visible,
@@ -80,6 +82,8 @@ export function ImageView({
 }: {
   src: string;
   size: number;
+  /** An SVG: it may be enlarged to fit, and is never drawn as square pixels. */
+  vector: boolean;
   /** The file has unsaved edits in the editor, which the image does not show. */
   dirty: boolean;
   toolbar: HTMLElement | null;
@@ -101,7 +105,7 @@ export function ImageView({
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
   const anchor = useRef<Anchor | null>(null);
 
-  const fit = natural ? fitScale(natural.w, natural.h, box.w - 2 * PAD, box.h - 2 * PAD) : 1;
+  const fit = natural ? fitScale(natural.w, natural.h, box.w - 2 * PAD, box.h - 2 * PAD, vector) : 1;
   const scale = zoom ?? fit;
   const shown = natural ? { w: Math.max(1, Math.floor(natural.w * scale)), h: Math.max(1, Math.floor(natural.h * scale)) } : { w: 0, h: 0 };
   const overflows = natural !== null && (shown.w + 2 * PAD > box.w + 1 || shown.h + 2 * PAD > box.h + 1);
@@ -266,7 +270,8 @@ export function ImageView({
         }}
         onDoubleClick={(e) => {
           if (zoom !== null) zoomTo(null);
-          else zoomTo(fit < 1 ? 1 : 2, { x: e.clientX, y: e.clientY });
+          // To actual size, or to 200% when fitting already shows it at that size.
+          else zoomTo(Math.abs(fit - 1) > 0.001 ? 1 : 2, { x: e.clientX, y: e.clientY });
         }}
         onPointerDown={(e) => {
           const view = e.currentTarget;
@@ -305,7 +310,7 @@ export function ImageView({
               setNatural({ w: intrinsic ? img.naturalWidth : FALLBACK_SIZE, h: intrinsic ? img.naturalHeight : FALLBACK_SIZE, intrinsic });
             }}
             onError={onError}
-            className={cn("m-auto block max-w-none shrink-0", !natural && "invisible", scale >= PIXELATED_FROM && "[image-rendering:pixelated]")}
+            className={cn("m-auto block max-w-none shrink-0", !natural && "invisible", !vector && scale >= PIXELATED_FROM && "[image-rendering:pixelated]")}
             style={{ width: shown.w, height: shown.h, backgroundImage: CHECKER[backdrop], backgroundSize: "16px 16px" }}
           />
         </div>
