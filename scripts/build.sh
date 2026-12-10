@@ -4,7 +4,7 @@
 #          target/universal-apple-darwin/release/bundle/
 #   other: the host's default bundles, in target/release/bundle/
 # The app is not signed or notarized, so a Mac that downloaded it must clear the quarantine flag:
-#   xattr -dr com.apple.quarantine /Applications/ngytree.app
+#   xattr -dr com.apple.quarantine /Applications/NgyTree.app
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

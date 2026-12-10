@@ -1,6 +1,6 @@
 # System Overview
 
-ngytree is a desktop app built on **Tauri v2**: a Rust backend and a web frontend rendered in the system webview.
+NgyTree is a desktop app built on **Tauri v2**: a Rust backend and a web frontend rendered in the system webview.
 
 ## Requirements
 
@@ -12,7 +12,7 @@ ngytree is a desktop app built on **Tauri v2**: a Rust backend and a web fronten
 | Windows | 10 or later | WebView2 (preinstalled on Windows 11) |
 | Linux | Distro that ships `webkit2gtk-4.1` | WebKitGTK 4.1 |
 
-ngytree is developed on macOS first. Windows and Linux are untested until noted otherwise.
+NgyTree is developed on macOS first. Windows and Linux are untested until noted otherwise.
 
 ### Toolchain
 
@@ -22,7 +22,7 @@ ngytree is developed on macOS first. Windows and Linux are untested until noted 
 | Node.js | Current LTS or later | Dev machine: 26.12.1 |
 | pnpm | 10.x | Dev machine: 10.11.1 |
 | Tauri CLI | 2.x | `cargo install tauri-cli --version "^2"` or `@tauri-apps/cli` |
-| Git | 2.5 or later (worktree support) | ngytree shells out to or links against git. Dev machine: 2.47.1 |
+| Git | 2.5 or later (worktree support) | NgyTree shells out to or links against git. Dev machine: 2.47.1 |
 
 Pin exact versions in `rust-toolchain.toml` and `package.json` (`engines`) once `apps/` has code, and update this table to match.
 

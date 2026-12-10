@@ -2,3 +2,6 @@
 
 # Personal Claude Code settings, not shared
 .claude/settings.local.json
+
+# pnpm content-addressable store, when pnpm puts it inside the repo
+.pnpm-store/
