@@ -1,8 +1,9 @@
 import { useMemo, useState } from "react";
-import { ChevronsDownUpIcon, FilePlusIcon, FolderPlusIcon, RefreshCwIcon } from "lucide-react";
+import { ChevronsDownUpIcon, FilePlusIcon, FilesIcon, FolderPlusIcon, GitCompareIcon, RefreshCwIcon } from "lucide-react";
 import { useSelection } from "@/entities/file";
 import { refreshGit, useGitStatus, type GitEntry, type Repo } from "@/entities/repo";
 import { cn, dirname } from "@/shared/lib";
+import { MenuLabel } from "@/shared/ui/menu-label";
 import { useTree } from "../model/useTree";
 import { ChangesList } from "./ChangesList";
 import { FileTree, type EntryChanges } from "./FileTree";
@@ -20,6 +21,11 @@ function IconButton({ label, onClick, children }: { label: string; onClick: () =
     </button>
   );
 }
+
+const VIEWS = {
+  files: { label: "Files", icon: FilesIcon },
+  changes: { label: "Changes", icon: GitCompareIcon },
+} as const;
 
 /** The left sidebar for one repo: its folder tree, and the list of changed files. */
 export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; active: boolean; entryChanges: EntryChanges }) {
@@ -60,13 +66,15 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
               type="button"
               role="tab"
               aria-selected={view === v}
+              title={VIEWS[v].label}
+              aria-label={VIEWS[v].label}
               onClick={() => setView(v)}
               className={cn(
-                "flex h-6 items-center gap-1.5 rounded-md px-2 font-medium capitalize",
+                "flex h-6 items-center gap-1.5 rounded-md px-2 font-medium",
                 view === v ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
               )}
             >
-              {v}
+              <MenuLabel icon={VIEWS[v].icon} label={VIEWS[v].label} />
               {v === "changes" && count > 0 && (
                 <span className="rounded-full bg-modified/15 px-1.5 font-mono text-[0.65625rem] text-modified">{count}</span>
               )}

@@ -82,6 +82,7 @@ Out of scope for the MVP: git worktree management, file watching (git status ref
 - The top bar's right end has, left to right: toggle the files sidebar, toggle the sessions sidebar, Settings.
 - A hidden sidebar keeps its state (open folders, expanded chats) but runs nothing: React `Activity` stops its effects, so file tree refresh on focus, chat history and transcript polling, and chat link polling pause until it shows again. On showing, the file tree reloads its open folders. Git status keeps polling, since the status bar, the editor's diff mode and file tabs use it.
 - Settings (applied as changed, saved in `localStorage` under `ngytree.appearance`):
+  - Menu labels: tab-like menus (Files / Changes in the left sidebar, Preview / Diff / Editor in the File tab) show their name, or only an icon (the name stays as the tooltip).
   - Background: a preset palette (Graphite, Midnight, Black, Ember, Forest, Slate). It sets the surface colours of the UI, terminals and editor; ANSI and git colours stay.
   - Interface text: font and size (11–16 px). Text and spacing are in `rem`, so the size scales the whole UI.
   - Code text: font and size (10–22 px) for terminals and the editor.

@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@/shared/ui/alert-dialog";
 import { Button } from "@/shared/ui/button";
+import { MenuLabel } from "@/shared/ui/menu-label";
 import {
   getDeletedModel,
   getModel,
@@ -163,14 +164,15 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
                   key={value}
                   type="button"
                   aria-pressed={pressed}
+                  title={label}
+                  aria-label={label}
                   onClick={() => setOverride({ path, view: value })}
                   className={cn(
                     "flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-[0.75rem]",
                     pressed ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground",
                   )}
                 >
-                  <Icon className="size-3.5" />
-                  {label}
+                  <MenuLabel icon={Icon} label={label} showBoth />
                 </button>
               );
             })}
