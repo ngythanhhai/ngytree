@@ -32,21 +32,31 @@ function SessionRow({
   session: Session;
   active: boolean;
   expanded: boolean;
-  onToggle: () => void;
+  /** Opens or closes the chat; flips it when `open` is not given. */
+  onToggle: (open?: boolean) => void;
   onSelect: () => void;
 }) {
   const chat = useChats((st) => st.links[s.id]);
   const hidden = useChatHidden(chat);
   const hasChat = !!chat && !hidden && s.status === "running";
+  // Clicking the row selects the session and opens its chat. Clicking the
+  // selected row with its chat open closes the chat again.
+  const activate = () => {
+    onSelect();
+    if (hasChat) onToggle(!(active && expanded));
+  };
 
   return (
     <li>
       <div
         role="button"
         tabIndex={0}
-        onClick={onSelect}
+        onClick={activate}
         onKeyDown={(e) => {
-          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) onSelect();
+          if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+            e.preventDefault();
+            activate();
+          }
         }}
         className={cn(
           "group flex h-8 items-center gap-2 rounded-md px-2 text-[12.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
@@ -124,7 +134,7 @@ export function SessionList({ repo, onSelect }: { repo: Repo; onSelect: () => vo
             session={s}
             active={s.id === activeId}
             expanded={!!expanded[s.id]}
-            onToggle={() => setExpanded((e) => ({ ...e, [s.id]: !e[s.id] }))}
+            onToggle={(open) => setExpanded((e) => ({ ...e, [s.id]: open ?? !e[s.id] }))}
             onSelect={() => {
               setActive(repo.id, s.id);
               onSelect();
