@@ -114,6 +114,10 @@ ngytree/
 - Styling uses Tailwind CSS v4 (`@tailwindcss/vite`, no `tailwind.config`). Theme tokens live in `apps/src/index.css`.
 - UI components come from shadcn/ui, using the **Base UI** variant (not Radix) as the primitive layer. Components are copied into the repo and owned by the project. They live in `apps/src/shared/ui` and are added with `pnpm dlx shadcn@latest add <name>` (config in `apps/components.json`). Import with the `@/` alias (maps to `apps/src`).
 - The frontend holds no privileged logic. Anything touching the filesystem, git, or processes goes through a Tauri command.
+- The webview runs under a Content Security Policy (`app.security.csp` in `apps/src-tauri/tauri.conf.json`): scripts, workers, fonts and styles only from the app itself, no network besides Tauri IPC, no frames or plugins. Chat transcripts and files are untrusted text, and the policy keeps a slip in rendering them from running a script that could call Tauri commands.
+  - `style-src` allows `'unsafe-inline'` because Monaco and xterm add `<style>` elements at run time. Tauri would add nonces to `style-src` at build time, and browsers ignore `'unsafe-inline'` next to a nonce, so `dangerousDisableAssetCspModification` turns that off for `style-src` only. `script-src` keeps Tauri's hashes.
+  - `devCsp` is the same policy plus what the Vite dev server needs: the inline React Refresh script and the HMR websocket on port 1420.
+  - Loading anything new (an image host, a CDN, a worker from a `blob:`) needs the policy changed with it. A violation shows in the webview console as a `Content-Security-Policy` error.
 
 ## Backend
 
