@@ -62,7 +62,8 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   const canDiff = change !== undefined && ["modified", "renamed", "conflicted", "deleted"].includes(change.kind);
   const deleted = change?.kind === "deleted";
   const media = path ? mediaKind(path) : null;
-  const views = viewsFor({ media: media !== null, text: path ? isTextMedia(path) : false, canDiff, deleted });
+  // Unsaved edits keep the editor reachable, as for a text file renamed to an image's name.
+  const views = viewsFor({ media: media !== null, text: (path ? isTextMedia(path) : false) || meta?.dirty === true, canDiff, deleted });
   const [override, setOverride] = useState<{ path: string; view: FileView } | null>(null);
   const requested: FileView = override && override.path === path && views.includes(override.view) ? override.view : views[0];
   const preview = requested === "preview";

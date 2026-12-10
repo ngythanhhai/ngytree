@@ -75,6 +75,7 @@ export function ImageView({
   toolbar,
   visible,
   focusKey,
+  claimFocus,
   onError,
 }: {
   src: string;
@@ -85,6 +86,8 @@ export function ImageView({
   visible: boolean;
   /** Changes when the file is picked again, so the view takes the keyboard. */
   focusKey?: number;
+  /** Whether the view may take the keyboard now. */
+  claimFocus: () => boolean;
   onError: () => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
@@ -114,7 +117,10 @@ export function ImageView({
       const ay = at ? at.y - frame.top : view.clientHeight / 2;
       anchor.current = { fx: (frame.left + ax - rect.left) / rect.width, fy: (frame.top + ay - rect.top) / rect.height, ax, ay };
     }
-    setZoom(next === null ? null : clampZoom(next));
+    const target = next === null ? null : clampZoom(next);
+    setZoom(target);
+    // Wheel events that arrive before the next render zoom on from here, not from the old scale.
+    if (target !== null) latest.current.scale = target;
   };
 
   // The wheel and pinch listeners are added once; they read the latest values here.
@@ -183,7 +189,8 @@ export function ImageView({
   }, []);
 
   useEffect(() => {
-    if (visible) scroller.current?.focus({ preventScroll: true });
+    if (visible && claimFocus()) scroller.current?.focus({ preventScroll: true });
+    // claimFocus decides; it is a new function every render.
   }, [visible, focusKey]);
 
   const pickBackdrop = (next: Backdrop) => {

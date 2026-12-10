@@ -11,6 +11,8 @@ interface Props {
   visible: boolean;
   /** Changes when the file is picked again, so the player takes the keyboard. */
   focusKey?: number;
+  /** Whether the player may take the keyboard now. */
+  claimFocus: () => boolean;
   onError: () => void;
 }
 
@@ -21,14 +23,15 @@ interface Details {
 }
 
 /** Pauses when the File tab is hidden, and takes the keyboard (space plays) when it shows. */
-function usePlayer<T extends HTMLMediaElement>(visible: boolean, focusKey?: number) {
+function usePlayer<T extends HTMLMediaElement>(visible: boolean, focusKey: number | undefined, claimFocus: () => boolean) {
   const ref = useRef<T>(null);
   const [details, setDetails] = useState<Details | null>(null);
   useEffect(() => {
     if (!visible) ref.current?.pause();
   }, [visible]);
   useEffect(() => {
-    if (visible) ref.current?.focus({ preventScroll: true });
+    if (visible && claimFocus()) ref.current?.focus({ preventScroll: true });
+    // claimFocus decides; it is a new function every render.
   }, [visible, focusKey]);
   const onLoadedMetadata = (e: React.SyntheticEvent<HTMLMediaElement>) => {
     const media = e.currentTarget;
@@ -55,8 +58,8 @@ function Info({ details, size, toolbar }: { details: Details | null; size: numbe
   );
 }
 
-export function VideoView({ src, size, toolbar, visible, focusKey, onError }: Props) {
-  const { ref, details, onLoadedMetadata } = usePlayer<HTMLVideoElement>(visible, focusKey);
+export function VideoView({ src, size, toolbar, visible, focusKey, claimFocus, onError }: Props) {
+  const { ref, details, onLoadedMetadata } = usePlayer<HTMLVideoElement>(visible, focusKey, claimFocus);
   return (
     <>
       <Info details={details} size={size} toolbar={toolbar} />
@@ -76,8 +79,8 @@ export function VideoView({ src, size, toolbar, visible, focusKey, onError }: Pr
   );
 }
 
-export function AudioView({ src, size, toolbar, visible, focusKey, onError }: Props) {
-  const { ref, details, onLoadedMetadata } = usePlayer<HTMLAudioElement>(visible, focusKey);
+export function AudioView({ src, size, toolbar, visible, focusKey, claimFocus, onError }: Props) {
+  const { ref, details, onLoadedMetadata } = usePlayer<HTMLAudioElement>(visible, focusKey, claimFocus);
   return (
     <>
       <Info details={details} size={size} toolbar={toolbar} />

@@ -102,6 +102,19 @@ export function MediaView({
   /** The URL that failed to load. A new copy on disk gets a new URL and another try. */
   const [failed, setFailed] = useState<string | null>(null);
 
+  // The view takes the keyboard once each time the file is picked or the tab shows. Not
+  // when it comes back after a message (a copy on disk caught half-written), which
+  // would take the keyboard from whatever the user is typing in.
+  const focused = useRef<{ key?: number } | null>(null);
+  useEffect(() => {
+    if (!visible) focused.current = null;
+  }, [visible]);
+  const claimFocus = () => {
+    if (!visible || (focused.current && focused.current.key === focusKey)) return false;
+    focused.current = { key: focusKey };
+    return true;
+  };
+
   let body: React.ReactNode = null;
   if (deleted) {
     body = <Message title="Deleted">There is no copy on disk to show.</Message>;
@@ -138,7 +151,7 @@ export function MediaView({
     );
   } else if (source.status === "ready") {
     const url = source.url;
-    const shared = { src: url, size: source.size, toolbar, visible, focusKey, onError: () => setFailed(url) };
+    const shared = { src: url, size: source.size, toolbar, visible, focusKey, claimFocus, onError: () => setFailed(url) };
     body =
       kind === "image" ? (
         <ImageView {...shared} dirty={dirty} />

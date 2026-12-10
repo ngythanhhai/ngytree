@@ -77,7 +77,12 @@ pub struct Media {
 /// range starts past the end. Players ask for one range at a time, so any
 /// further ranges are dropped.
 fn parse_range(header: &str, total: u64) -> Option<Option<(u64, u64)>> {
-    let spec = header.trim().strip_prefix("bytes=")?;
+    // The unit is case-insensitive.
+    let header = header.trim();
+    let spec = header
+        .get(..6)
+        .filter(|unit| unit.eq_ignore_ascii_case("bytes="))
+        .and(header.get(6..))?;
     let first = spec.split(',').next()?.trim();
     let (from, to) = first.split_once('-')?;
     let (from, to) = (from.trim(), to.trim());
@@ -106,16 +111,19 @@ fn parse_range(header: &str, total: u64) -> Option<Option<(u64, u64)>> {
 
 /// Reads a media file inside `root`: the bytes `range` (an HTTP `Range`
 /// header) asks for, at most [`MAX_RANGE_BYTES`] of them, or the whole file
-/// without one. Refuses files that are not media, so this cannot be used to
-/// read the repo's other files.
+/// without one. Refuses files that are not media, the one a symlink points at
+/// included, so this cannot be used to read the repo's other files.
 pub fn read_media(root: &Path, path: &Path, range: Option<&str>) -> Result<Media> {
-    let mime = mime_type(path).ok_or_else(|| {
+    let not_media = || {
         NgyError::Unsupported(format!(
             "{} is not an image, video or audio file",
             path.display()
         ))
-    })?;
+    };
+    mime_type(path).ok_or_else(not_media)?;
     let resolved = resolve_existing(root, path)?;
+    // Served as what the file really is: `logo.png -> logo.svg` is an SVG.
+    let mime = mime_type(&resolved).ok_or_else(not_media)?;
     // Checked before opening: opening a FIFO would wait for a writer.
     let meta = fs::metadata(&resolved).map_err(|e| NgyError::from_io(path, &e))?;
     if !meta.is_file() {
@@ -187,6 +195,7 @@ mod tests {
         assert_eq!(parse_range("bytes=-3", 10), Some(Some((7, 9))));
         assert_eq!(parse_range("bytes=-30", 10), Some(Some((0, 9))));
         assert_eq!(parse_range(" bytes= 1 - 2 , 5-6", 10), Some(Some((1, 2))));
+        assert_eq!(parse_range("Bytes=3-4", 10), Some(Some((3, 4))));
         // Past the end.
         assert_eq!(parse_range("bytes=10-", 10), Some(None));
         assert_eq!(parse_range("bytes=0-", 0), Some(None));
@@ -302,6 +311,25 @@ mod tests {
             read_media(&root, &root.join("link.png"), None),
             Err(NgyError::OutsideRoot(_))
         ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn serves_a_symlink_as_its_target_and_only_when_that_is_media() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::write(r.join(".env"), "SECRET=1").unwrap();
+        fs::write(r.join("logo.svg"), "<svg/>").unwrap();
+        std::os::unix::fs::symlink(r.join(".env"), r.join("env.png")).unwrap();
+        std::os::unix::fs::symlink(r.join("logo.svg"), r.join("logo.png")).unwrap();
+        assert!(matches!(
+            read_media(r, &r.join("env.png"), None),
+            Err(NgyError::Unsupported(_))
+        ));
+        assert_eq!(
+            read_media(r, &r.join("logo.png"), None).unwrap().mime,
+            "image/svg+xml"
+        );
     }
 
     #[test]
