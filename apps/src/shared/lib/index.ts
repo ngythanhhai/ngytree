@@ -1,6 +1,7 @@
 export { cn } from "./utils";
 export { basename, dirname, joinPath, relativeTo, extension } from "./path";
 export { hueFor } from "./hue";
+export { IS_MAC } from "./platform";
 export { toast, useToasts } from "./toast";
 export { usePanelWidth } from "./use-panel-width";
 export { parseMarkdown, parseInline, markdownPreview } from "./markdown";

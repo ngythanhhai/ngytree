@@ -1,10 +1,10 @@
-import { memo, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { ChevronRightIcon, FolderIcon, FolderOpenIcon } from "lucide-react";
-import { deleteEntry, renameEntry, unsavedFilesUnder, useSelection, type EntryKind } from "@/entities/file";
+import { deleteEntry, isAtOrUnder, renameEntry, unsavedFilesUnder, useCopied, useSelection, type EntryKind } from "@/entities/file";
 import { badgeFor, refreshGit, type GitEntry, type Repo } from "@/entities/repo";
 import { errorMessage, revealInFileManager } from "@/shared/api";
-import { basename, cn, dirname, relativeTo, toast } from "@/shared/lib";
+import { basename, cn, dirname, IS_MAC, relativeTo, toast } from "@/shared/lib";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -20,10 +20,12 @@ import {
   ContextMenuContent,
   ContextMenuItem,
   ContextMenuSeparator,
+  ContextMenuShortcut,
   ContextMenuTrigger,
 } from "@/shared/ui/context-menu";
 import { FileTypeIcon } from "@/entities/file";
 import { holdsOpenRepo } from "../model/entry-guards";
+import { useEntryCopy, type Picked } from "../model/useEntryCopy";
 import { useEntryDrag } from "../model/useEntryDrag";
 import type { Tree } from "../model/useTree";
 import { CreateRow } from "./CreateRow";
@@ -130,10 +132,17 @@ export function FileTree({
 }) {
   const selectedPath = useSelection((s) => s.byRoot[repo.path]?.path);
   const openFile = useSelection((s) => s.open);
+  /** The entry last clicked: the one ⌘C copies and a paste goes beside or into. Follows the open file. */
+  const [picked, setPicked] = useState<Picked | null>(null);
+  useEffect(() => {
+    if (selectedPath) setPicked({ path: selectedPath, isDir: false });
+  }, [selectedPath]);
   const [menuTarget, setMenuTarget] = useState<{ path: string; isDir: boolean } | null>(null);
   /** The entry the delete dialog asks about, with its open files that have unsaved edits. */
   const [deleting, setDeleting] = useState<{ path: string; isDir: boolean; unsaved: string[] } | null>(null);
   const { dragging, start: startDrag } = useEntryDrag(repo, tree, active, entryChanges.onRenamed);
+  const entryCopy = useEntryCopy(repo, tree, active, picked, setPicked);
+  const hasCopied = useCopied((s) => s.byRoot[repo.path] !== undefined);
   const dropDest = dragging?.dest ?? null;
 
   /** Renames the entry being edited. Throws the backend error so the input can show it. */
@@ -150,6 +159,7 @@ export function FileTree({
     const to = await renameEntry(repo.path, from, name);
     tree.cancelRename();
     tree.renamed(from, to);
+    setPicked((p) => (p?.path === from ? { ...p, path: to } : p));
     await entryChanges.onRenamed(from, to);
     refreshGit(repo.path);
   };
@@ -170,11 +180,13 @@ export function FileTree({
       return;
     }
     tree.removed(path);
+    setPicked((p) => (p && isAtOrUnder(p.path, path) ? null : p));
     entryChanges.onDeleted(path);
     refreshGit(repo.path);
   };
 
   const onActivate = (path: string, isDir: boolean) => {
+    setPicked({ path, isDir });
     if (isDir) tree.toggle(path);
     else openFile(repo.path, path);
   };
@@ -224,7 +236,7 @@ export function FileTree({
         faded={entry.ignored || entry.system}
         depth={depth}
         open={tree.expanded.has(entry.path)}
-        selected={entry.path === selectedPath}
+        selected={entry.path === picked?.path}
         change={changes.get(rel)}
         hasChanges={entry.is_dir && changedDirs.has(rel)}
         dropTarget={dropDest === entry.path}
@@ -245,9 +257,13 @@ export function FileTree({
             data-tree-root={repo.path}
             onContextMenuCapture={(e) => {
               const row = (e.target as HTMLElement).closest<HTMLElement>("[data-path]");
-              setMenuTarget(row ? { path: row.dataset.path!, isDir: row.dataset.dir === "1" } : null);
+              const target = row ? { path: row.dataset.path!, isDir: row.dataset.dir === "1" } : null;
+              setMenuTarget(target);
+              if (target) setPicked(target);
             }}
-            className={cn("min-h-0 flex-1 overflow-y-auto py-1.5", dropDest === repo.path && "bg-primary/5 ring-1 ring-primary/40 ring-inset")}
+            // Focusable by click, so ⌘C and ⌘V reach the tree (see useEntryCopy).
+            tabIndex={-1}
+            className={cn("min-h-0 flex-1 overflow-y-auto py-1.5 outline-none", dropDest === repo.path && "bg-primary/5 ring-1 ring-primary/40 ring-inset")}
           />
         }
       >
@@ -275,6 +291,18 @@ export function FileTree({
         {menuTarget && (
           <ContextMenuItem onClick={() => void copy(relativeTo(repo.path, menuTarget.path))}>Copy Relative Path</ContextMenuItem>
         )}
+        <ContextMenuSeparator />
+        {menuTarget && (
+          <ContextMenuItem onClick={() => entryCopy.copy(menuTarget)}>
+            Copy
+            <ContextMenuShortcut>{IS_MAC ? "⌘C" : "Ctrl+C"}</ContextMenuShortcut>
+          </ContextMenuItem>
+        )}
+        <ContextMenuItem disabled={!hasCopied} onClick={() => void entryCopy.paste(menuTarget)}>
+          Paste
+          <ContextMenuShortcut>{IS_MAC ? "⌘V" : "Ctrl+V"}</ContextMenuShortcut>
+        </ContextMenuItem>
+        {menuTarget && <ContextMenuItem onClick={() => void entryCopy.duplicate(menuTarget)}>Duplicate</ContextMenuItem>}
         {menuTarget && (
           <>
             <ContextMenuSeparator />

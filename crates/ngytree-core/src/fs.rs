@@ -351,14 +351,9 @@ pub fn rename_entry(root: &Path, path: &Path, new_name: &str) -> Result<String> 
     Ok(display.to_string_lossy().into_owned())
 }
 
-/// Moves a file or folder into the folder `dest_dir`, keeping its name. Never
-/// overwrites, and a folder cannot go into itself. Moving into the folder it is
-/// already in changes nothing. Returns the new path.
-pub fn move_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
-    let from = movable_entry(root, path)?;
-    let name = from
-        .file_name()
-        .ok_or_else(|| NgyError::InvalidInput(format!("{} has no name", path.display())))?;
+/// An existing folder inside `root` that entries may be moved or copied into: not
+/// `.git`, nor anything inside it. Returns its real path.
+fn destination_folder(root: &Path, dest_dir: &Path) -> Result<PathBuf> {
     let dest = resolve_existing(root, dest_dir)?;
     if !fs::metadata(&dest).is_ok_and(|m| m.is_dir()) {
         return Err(NgyError::InvalidInput(format!(
@@ -372,9 +367,21 @@ pub fn move_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
         .is_ok_and(|rel| rel.components().any(|c| is_git_dir(c.as_os_str())));
     if into_git {
         return Err(NgyError::InvalidInput(
-            "Nothing can be moved into the .git folder".into(),
+            "Nothing can be put into the .git folder".into(),
         ));
     }
+    Ok(dest)
+}
+
+/// Moves a file or folder into the folder `dest_dir`, keeping its name. Never
+/// overwrites, and a folder cannot go into itself. Moving into the folder it is
+/// already in changes nothing. Returns the new path.
+pub fn move_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
+    let from = movable_entry(root, path)?;
+    let name = from
+        .file_name()
+        .ok_or_else(|| NgyError::InvalidInput(format!("{} has no name", path.display())))?;
+    let dest = destination_folder(root, dest_dir)?;
     let display = dest_dir.join(name);
     let to = dest.join(name);
     if to == from {
@@ -401,6 +408,146 @@ pub fn move_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
         _ => NgyError::from_io(path, &e),
     })?;
     Ok(display.to_string_lossy().into_owned())
+}
+
+/// The name of copy number `n` (1 or more) of `name`: `a copy.txt`, `a copy 2.txt`. A
+/// folder's name has no extension to keep apart (`v1.2` is not `v1` and `2`).
+fn copy_name(name: &str, n: u32, is_dir: bool) -> String {
+    let (stem, ext) = match name.rfind('.') {
+        Some(i) if i > 0 && !is_dir => name.split_at(i),
+        _ => (name, ""),
+    };
+    if n <= 1 {
+        format!("{stem} copy{ext}")
+    } else {
+        format!("{stem} copy {n}{ext}")
+    }
+}
+
+/// The most copies of one name tried before giving up.
+const MAX_COPIES: u32 = 1000;
+
+/// Copies a file or folder (with everything in it) into the folder `dest_dir`. The
+/// copy keeps the name, or becomes `name copy`, `name copy 2`, ... when that is taken,
+/// as it is when copying into the folder the entry is already in. Never overwrites. A
+/// folder cannot be copied into itself; `.git` folders inside a copied folder are left
+/// out, and symlinks are copied as links. Returns the new path.
+pub fn copy_entry(root: &Path, path: &Path, dest_dir: &Path) -> Result<String> {
+    let from = movable_entry(root, path)?;
+    let name = from
+        .file_name()
+        .ok_or_else(|| NgyError::InvalidInput(format!("{} has no name", path.display())))?
+        .to_string_lossy()
+        .into_owned();
+    let dest = destination_folder(root, dest_dir)?;
+    let is_dir = fs::symlink_metadata(&from)
+        .map_err(|e| NgyError::from_io(path, &e))?
+        .is_dir();
+    if is_dir && dest.starts_with(&from) {
+        return Err(NgyError::InvalidInput(format!(
+            "{} cannot be copied into itself",
+            path.display()
+        )));
+    }
+    for n in 0..=MAX_COPIES {
+        let candidate = if n == 0 {
+            name.clone()
+        } else {
+            copy_name(&name, n, is_dir)
+        };
+        let to = dest.join(&candidate);
+        if fs::symlink_metadata(&to).is_ok() {
+            continue;
+        }
+        let mut folders = Vec::new();
+        let copied = copy_tree(&from, &to, &mut folders).and_then(|()| {
+            // Folders get their permissions last, so a read-only one never blocks filling or cleaning up.
+            folders
+                .iter()
+                .try_for_each(|(path, perms)| fs::set_permissions(path, perms.clone()))
+        });
+        return match copied {
+            Ok(()) => Ok(dest_dir.join(candidate).to_string_lossy().into_owned()),
+            // Created by someone else since the check: take the next name.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => {
+                // Leave no half-made copy behind.
+                match fs::symlink_metadata(&to) {
+                    Ok(m) if m.is_dir() => drop(fs::remove_dir_all(&to)),
+                    Ok(_) => drop(fs::remove_file(&to)),
+                    Err(_) => {}
+                }
+                Err(NgyError::from_io(path, &e))
+            }
+        };
+    }
+    Err(NgyError::AlreadyExists(format!(
+        "Too many copies of {name} already exist"
+    )))
+}
+
+/// Copies `from` to `to`, which must not exist. Folders made on the way are listed in `folders`,
+/// innermost first, with the permissions they are to get once everything is copied.
+fn copy_tree(
+    from: &Path,
+    to: &Path,
+    folders: &mut Vec<(PathBuf, fs::Permissions)>,
+) -> std::io::Result<()> {
+    let meta = fs::symlink_metadata(from)?;
+    let kind = meta.file_type();
+    if kind.is_symlink() {
+        copy_symlink(from, to)
+    } else if kind.is_dir() {
+        fs::create_dir(to)?;
+        for item in fs::read_dir(from)? {
+            let item = item?;
+            if is_git_dir(item.file_name()) {
+                continue;
+            }
+            // An entry that exists inside the new folder is not the top-level name being taken: it
+            // must not make the caller try the next name and leave this half-made folder behind.
+            copy_tree(&item.path(), &to.join(item.file_name()), folders).map_err(|e| {
+                if e.kind() == std::io::ErrorKind::AlreadyExists {
+                    std::io::Error::other(e)
+                } else {
+                    e
+                }
+            })?;
+        }
+        folders.push((to.to_path_buf(), meta.permissions()));
+        Ok(())
+    } else if kind.is_file() {
+        let mut source = fs::File::open(from)?;
+        let mut target = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(to)?;
+        std::io::copy(&mut source, &mut target)?;
+        drop(target);
+        fs::set_permissions(to, meta.permissions())
+    } else {
+        // A socket or a pipe: opening a pipe would wait for a writer for ever.
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            format!("{} is not a regular file", from.display()),
+        ))
+    }
+}
+
+#[cfg(unix)]
+fn copy_symlink(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::os::unix::fs::symlink(fs::read_link(from)?, to)
+}
+
+#[cfg(not(unix))]
+fn copy_symlink(from: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::Error::new(
+        std::io::ErrorKind::Unsupported,
+        format!(
+            "{} is a symlink, which cannot be copied here",
+            from.display()
+        ),
+    ))
 }
 
 /// `rename` that fails instead of replacing an entry created at `to` after the
@@ -659,6 +806,166 @@ mod tests {
         );
         let inside = list_dir(r, &r.join("build/out")).unwrap();
         assert_eq!(flags(&inside), [("app.js", true, false)]);
+    }
+
+    #[test]
+    fn names_copies_after_the_original_and_keeps_the_extension() {
+        assert_eq!(copy_name("a.txt", 1, false), "a copy.txt");
+        assert_eq!(copy_name("a.txt", 2, false), "a copy 2.txt");
+        assert_eq!(copy_name("archive.tar.gz", 1, false), "archive.tar copy.gz");
+        assert_eq!(copy_name(".env", 1, false), ".env copy");
+        assert_eq!(copy_name("Makefile", 3, false), "Makefile copy 3");
+        // A folder has no extension.
+        assert_eq!(copy_name("v1.2", 1, true), "v1.2 copy");
+    }
+
+    #[test]
+    fn copies_a_file_beside_itself_and_into_other_folders() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir(r.join("sub")).unwrap();
+        fs::write(r.join("a.txt"), "one").unwrap();
+
+        let first = copy_entry(r, &r.join("a.txt"), r).unwrap();
+        assert_eq!(first, r.join("a copy.txt").to_string_lossy());
+        let second = copy_entry(r, &r.join("a.txt"), r).unwrap();
+        assert_eq!(second, r.join("a copy 2.txt").to_string_lossy());
+        assert_eq!(fs::read_to_string(r.join("a copy 2.txt")).unwrap(), "one");
+
+        // Into another folder the name stays, until it is taken there.
+        let moved = copy_entry(r, &r.join("a.txt"), &r.join("sub")).unwrap();
+        assert_eq!(moved, r.join("sub/a.txt").to_string_lossy());
+        let again = copy_entry(r, &r.join("a.txt"), &r.join("sub")).unwrap();
+        assert_eq!(again, r.join("sub/a copy.txt").to_string_lossy());
+        assert_eq!(fs::read_to_string(r.join("a.txt")).unwrap(), "one");
+    }
+
+    #[test]
+    fn copies_a_folder_with_what_is_inside_but_not_a_nested_git_folder() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("pkg/deep/er")).unwrap();
+        fs::create_dir_all(r.join("pkg/.git")).unwrap();
+        fs::write(r.join("pkg/.git/HEAD"), "x").unwrap();
+        fs::write(r.join("pkg/top.txt"), "top").unwrap();
+        fs::write(r.join("pkg/deep/er/leaf.txt"), "leaf").unwrap();
+        fs::create_dir(r.join("pkg/empty")).unwrap();
+
+        let copy = copy_entry(r, &r.join("pkg"), r).unwrap();
+        assert_eq!(copy, r.join("pkg copy").to_string_lossy());
+        assert_eq!(
+            fs::read_to_string(r.join("pkg copy/top.txt")).unwrap(),
+            "top"
+        );
+        assert_eq!(
+            fs::read_to_string(r.join("pkg copy/deep/er/leaf.txt")).unwrap(),
+            "leaf"
+        );
+        assert!(r.join("pkg copy/empty").is_dir());
+        assert!(!r.join("pkg copy/.git").exists());
+        assert!(
+            r.join("pkg/.git/HEAD").exists(),
+            "the original is untouched"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copies_a_read_only_folder_with_its_contents_and_keeps_it_read_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("pkg/ro/inner")).unwrap();
+        fs::write(r.join("pkg/ro/inner/a.txt"), "a").unwrap();
+        fs::write(r.join("pkg/ro/b.txt"), "b").unwrap();
+        fs::set_permissions(r.join("pkg/ro"), fs::Permissions::from_mode(0o555)).unwrap();
+
+        let result = copy_entry(r, &r.join("pkg"), r);
+        // Put the permissions back before asserting, so the temp dir can always be removed.
+        let copy_mode = fs::metadata(r.join("pkg copy/ro"))
+            .map(|m| m.permissions().mode() & 0o777)
+            .ok();
+        for dir in ["pkg/ro", "pkg copy/ro"] {
+            let _ = fs::set_permissions(r.join(dir), fs::Permissions::from_mode(0o755));
+        }
+        result.unwrap();
+        assert_eq!(copy_mode, Some(0o555));
+        assert_eq!(
+            fs::read_to_string(r.join("pkg copy/ro/inner/a.txt")).unwrap(),
+            "a"
+        );
+        assert_eq!(
+            fs::read_to_string(r.join("pkg copy/ro/b.txt")).unwrap(),
+            "b"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copies_a_symlink_as_a_link() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::write(r.join("real.txt"), "x").unwrap();
+        std::os::unix::fs::symlink("real.txt", r.join("link")).unwrap();
+        copy_entry(r, &r.join("link"), r).unwrap();
+        let copy = r.join("link copy");
+        assert!(
+            fs::symlink_metadata(&copy)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
+        assert_eq!(fs::read_link(&copy).unwrap(), Path::new("real.txt"));
+    }
+
+    #[test]
+    fn will_not_copy_a_folder_into_itself_or_into_git_or_the_root_itself() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::create_dir_all(r.join("a/b")).unwrap();
+        fs::create_dir(r.join(".git")).unwrap();
+        fs::write(r.join("f.txt"), "").unwrap();
+        assert!(matches!(
+            copy_entry(r, &r.join("a"), &r.join("a/b")),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(!r.join("a/b/a").exists());
+        assert!(matches!(
+            copy_entry(r, &r.join("f.txt"), &r.join(".git")),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            copy_entry(r, &r.join(".git"), r),
+            Err(NgyError::InvalidInput(_))
+        ));
+        // The root has no folder inside the repo to be copied from.
+        assert!(copy_entry(r, r, r).is_err());
+        assert!(matches!(
+            copy_entry(r, &r.join("f.txt"), &r.join("f.txt")),
+            Err(NgyError::InvalidInput(_))
+        ));
+        assert!(matches!(
+            copy_entry(r, &r.join("missing.txt"), r),
+            Err(NgyError::NotFound(_))
+        ));
+    }
+
+    #[test]
+    fn will_not_copy_to_or_from_outside_the_root() {
+        let d = tempdir().unwrap();
+        let root = d.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        fs::write(d.path().join("secret.txt"), "x").unwrap();
+        fs::write(root.join("a.txt"), "x").unwrap();
+        assert!(matches!(
+            copy_entry(&root, &d.path().join("secret.txt"), &root),
+            Err(NgyError::OutsideRoot(_))
+        ));
+        assert!(matches!(
+            copy_entry(&root, &root.join("a.txt"), d.path()),
+            Err(NgyError::OutsideRoot(_))
+        ));
+        assert!(!d.path().join("a.txt").exists());
     }
 
     #[test]

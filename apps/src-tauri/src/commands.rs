@@ -147,6 +147,19 @@ pub async fn move_entry(root: String, path: String, dest_dir: String) -> Result<
     .await
 }
 
+/// Copies a file or folder into another folder of the repo (or the same one); returns the new path.
+#[tauri::command]
+pub async fn copy_entry(root: String, path: String, dest_dir: String) -> Result<String> {
+    blocking(move || {
+        ngyfs::copy_entry(
+            &PathBuf::from(root),
+            &PathBuf::from(path),
+            &PathBuf::from(dest_dir),
+        )
+    })
+    .await
+}
+
 /// Finds text in the files of the repo at `root`.
 #[tauri::command]
 pub async fn search_text(
