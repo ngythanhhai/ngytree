@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { FolderOpenIcon, XIcon } from "lucide-react";
 import { openRepoFolder } from "@/features/repo-bar";
-import { pathsMissing } from "@/entities/chat";
 import { useRepos } from "@/entities/repo";
+import { pathsMissing } from "@/shared/api";
 import { basename, cn, dirname, hueFor } from "@/shared/lib";
 import { Button } from "@/shared/ui/button";
 import { IS_MAC } from "../model/useShortcuts";
@@ -21,6 +21,10 @@ function useMissing(paths: string[]): Set<string> {
   const [missing, setMissing] = useState<Set<string>>(new Set());
   const key = paths.join("\n");
   useEffect(() => {
+    if (paths.length === 0) {
+      setMissing(new Set());
+      return;
+    }
     let live = true;
     pathsMissing(paths)
       .then((gone) => live && setMissing(new Set(gone)))
@@ -40,6 +44,13 @@ function RecentFolders() {
   const forget = useRepos((s) => s.forget);
   const missing = useMissing(recent);
 
+  /** Opens a recent folder, after checking it is still there: the list above may be a moment old. */
+  const open = async (path: string) => {
+    const gone = await pathsMissing([path]).catch(() => []);
+    if (gone.length === 0) add(path);
+    else useRepos.getState().forget(path);
+  };
+
   if (recent.length === 0) {
     return <p className="text-dim">Folders you open will be listed here.</p>;
   }
@@ -57,9 +68,10 @@ function RecentFolders() {
               type="button"
               disabled={gone}
               title={gone ? `${path} is gone` : path}
-              onClick={() => add(path)}
+              onClick={() => void open(path)}
               className={cn(
-                "flex w-full min-w-0 items-center gap-3 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
+                // pr-9 keeps long names clear of the remove button that shows on hover.
+                "flex w-full min-w-0 items-center gap-3 rounded-md py-1.5 pr-9 pl-2 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring/60",
                 gone ? "opacity-50" : "hover:bg-accent/60",
               )}
             >

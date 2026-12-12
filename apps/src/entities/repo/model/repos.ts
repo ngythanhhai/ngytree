@@ -42,6 +42,8 @@ export const useRepos = create<ReposState>()(
       remove: (id) =>
         set((s) => {
           const index = s.repos.findIndex((r) => r.id === id);
+          // Closing what is not open (a second close of the same tab) must not list it as recent.
+          if (index < 0) return s;
           const repos = s.repos.filter((r) => r.id !== id);
           const activeId =
             s.activeId !== id ? s.activeId : (repos[Math.min(index, repos.length - 1)]?.id ?? null);

@@ -73,6 +73,18 @@ describe("repos store", () => {
     expect(useRepos.getState().recent).toEqual([]);
   });
 
+  it("does not list a folder that was never open when it is closed", () => {
+    useRepos.getState().remove("/never-opened");
+    expect(useRepos.getState().recent).toEqual([]);
+  });
+
+  it("lists a folder open before the list existed once it is closed", () => {
+    // A repo restored from storage written by an older version is open but not in `recent`.
+    useRepos.setState({ repos: [{ id: "/old", path: "/old", name: "old", hue: 0 }], activeId: "/old", recent: [] });
+    useRepos.getState().remove("/old");
+    expect(useRepos.getState().recent).toEqual(["/old"]);
+  });
+
   it("keeps only the latest few recent folders", () => {
     for (let i = 0; i < RECENT_LIMIT + 3; i++) useRepos.getState().add(`/r${i}`);
     const { recent } = useRepos.getState();
