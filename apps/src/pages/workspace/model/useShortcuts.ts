@@ -1,7 +1,7 @@
 import { useEffect } from "react";
 import { matchShortcut, type ShortcutAction } from "./shortcut-keys";
 
-const IS_MAC = navigator.platform.toLowerCase().includes("mac");
+export const IS_MAC = navigator.platform.toLowerCase().includes("mac");
 
 export type Shortcuts = Record<ShortcutAction, () => void>;
 
