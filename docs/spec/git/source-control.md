@@ -1,6 +1,6 @@
 # Source control
 
-The `Changes` view of the left sidebar stages and commits. It does not discard changes, push or pull.
+The `Changes` view of the left sidebar stages and commits. It does not discard changes, push or pull. The `Git` view next to it only lists (see the end of this file).
 
 - **Commit box** at the top: a message field and a Commit button. `⌘↩` (`Ctrl+↩` elsewhere) in the field commits. The button says how many files go in and is disabled while nothing is staged or the message is empty. The message is kept per repo while the view is closed, and after a commit that failed; a commit clears it. When the opened folder is a folder inside a repo, files staged outside it are not listed but still go into the commit: the button counts them and a line under it says so.
 - **Staged** lists what goes into the next commit, from git's index column. **Changes** lists what does not: changes not staged yet, new (untracked) files and conflicts. A file changed in both shows in both, each with its own letter.
@@ -8,3 +8,13 @@ The `Changes` view of the left sidebar stages and commits. It does not discard c
 - Clicking a file opens it, as a diff against `HEAD` like before.
 - One git action runs at a time per repo, also across closing and reopening the view; the message field is read-only meanwhile. Git's own message shows when one fails (a failing hook, a missing `user.name`, nothing staged), and the status refreshes after each. An action still running after 5 minutes (a hook that never ends) is stopped and reported.
 - Paths go to git as literal pathspecs on stdin (`--pathspec-from-file`), so names such as `[x].txt` mean that file and there is no limit on how many. The message goes to `git commit -F -` on stdin, never through a shell, and git never waits for an editor.
+
+## Git view: branches, pull requests, issues
+
+The `Git` view of the left sidebar shows three lists, each a section that folds (all open at first), with its count. It shows lists only: nothing is checked out, merged, created or closed from here.
+
+- **Branches**: the local branches, newest commit first. The current one has a check mark and a brighter name. Each row has how far the branch is ahead and behind its upstream (`↑2 ↓1`; `gone` when the remote branch was deleted; nothing when level or when it has no upstream) and the age of its latest commit. The tooltip has the full name, the upstream and the commit's first line. Read with `git for-each-ref`, so it works offline, and again when the view opens and when the current branch or its ahead/behind changes.
+- **Pull requests** and **Issues**: the 30 most recently updated open ones of the repo's GitHub project, read through the GitHub CLI (`gh pr list`, `gh issue list`). A pull request shows its title, number, source branch, Draft, its review decision (Approved, Changes requested, Review required) and age; an issue its title, number, labels (with their colour) and age. Clicking one opens it in the browser (https links only). The author is in the tooltip.
+- **GitHub comes from `gh`, not from NgyTree**: `gh` knows the repo from its remotes (SSH host aliases included) and the user's sign-in, so NgyTree stores no token and talks to no server itself. `gh` is looked for on `PATH` and in the usual places (Homebrew, `/usr/local/bin`, `~/.local/bin`), since an app started from Finder has no shell's `PATH`. When the lists cannot be had, the section says why instead of an error: the GitHub CLI is not installed (install from cli.github.com), not signed in (`gh auth login`), no remote points at GitHub, or `gh`'s own message. A call that takes over 25 seconds is stopped. Only GitHub is supported; a repo on another host shows "no GitHub remote".
+- **When it loads**: opening the view loads pull requests and issues unless they were loaded less than a minute ago; the Refresh button of the sidebar (shown for this view too) loads all three again. They are not polled, since each is a network call. What was loaded stays while the next answer comes, and is dropped when the repo is closed.
+- Outside a git repository the view says so, as `Changes` does.

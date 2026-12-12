@@ -7,7 +7,8 @@ use ngytree_core::chat::{
 };
 use ngytree_core::encoding::{ENCODINGS, EncodingInfo, FileContent};
 use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind, FileStamp};
-use ngytree_core::git::{self, GitStatus};
+use ngytree_core::git::{self, Branch, GitStatus};
+use ngytree_core::github::{self, Issue, Listing, PullRequest};
 use ngytree_core::search::{self, SearchOptions, SearchResult};
 use ngytree_core::session::{SessionEvents, SessionId, SessionManager, SpawnOptions};
 use ngytree_core::{NgyError, Result};
@@ -198,6 +199,24 @@ pub async fn git_unstage(root: String, paths: Vec<String>) -> Result<()> {
 #[tauri::command]
 pub async fn git_commit(root: String, message: String) -> Result<String> {
     blocking(move || git::commit(&PathBuf::from(root), &message)).await
+}
+
+/// Local branches of the repo at `root`, newest commit first.
+#[tauri::command]
+pub async fn git_branches(root: String) -> Result<Vec<Branch>> {
+    blocking(move || git::branches(&PathBuf::from(root))).await
+}
+
+/// Open pull requests of the repo's GitHub project, through `gh`.
+#[tauri::command]
+pub async fn github_pulls(root: String) -> Result<Listing<PullRequest>> {
+    blocking(move || Ok(github::pull_requests(&PathBuf::from(root)))).await
+}
+
+/// Open issues of the repo's GitHub project, through `gh`.
+#[tauri::command]
+pub async fn github_issues(root: String) -> Result<Listing<Issue>> {
+    blocking(move || Ok(github::issues(&PathBuf::from(root)))).await
 }
 
 #[tauri::command]
