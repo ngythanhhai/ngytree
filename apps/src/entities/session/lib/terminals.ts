@@ -116,11 +116,11 @@ export function openLinkMenu(
  * of an agent. Where WebGL is missing, or its context is lost (a browser keeps only
  * so many), the terminal goes back to the DOM renderer.
  */
-export function mountTerminal(entry: TerminalEntry, host: HTMLElement) {
+export function mountTerminal(entry: TerminalEntry, host: HTMLElement, newRenderer: () => WebglAddon = () => new WebglAddon()) {
   entry.term.open(host);
   entry.host = host;
   try {
-    const gl = new WebglAddon();
+    const gl = newRenderer();
     gl.onContextLoss(() => gl.dispose());
     entry.term.loadAddon(gl);
   } catch (e) {

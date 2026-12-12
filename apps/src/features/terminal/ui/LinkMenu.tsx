@@ -4,8 +4,7 @@ import { CopyIcon, ExternalLinkIcon } from "lucide-react";
 import { getTerminal, useLinkMenu, type LinkMenuTarget } from "@/entities/session";
 import { errorMessage, openUrl } from "@/shared/api";
 import { copyText, toast } from "@/shared/lib";
-
-const EDGE = 8;
+import { menuPosition } from "../model/menu-position";
 
 const ITEM =
   "flex w-full cursor-default items-center gap-2 rounded-md px-1.5 py-1 text-left text-[0.78125rem] outline-hidden select-none hover:bg-accent focus-visible:bg-accent";
@@ -21,17 +20,18 @@ function Menu({ menu }: { menu: LinkMenuTarget }) {
     getTerminal(menu.id)?.term.focus();
   };
 
-  // Just under the pointer, moved to stay inside the window.
+  // Measured while hidden, then placed under the pointer inside the window.
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
     const { width, height } = el.getBoundingClientRect();
-    const left = Math.max(EDGE, Math.min(menu.x, window.innerWidth - width - EDGE));
-    const below = menu.y + 14;
-    const top = below + height + EDGE > window.innerHeight ? Math.max(EDGE, menu.y - height - 10) : below;
-    setPos({ left, top });
-    el.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+    setPos(menuPosition(menu.x, menu.y, { width, height }, { width: window.innerWidth, height: window.innerHeight }));
   }, [menu]);
+
+  // A hidden element cannot take focus, so the keyboard moves in once it is placed and shown.
+  useEffect(() => {
+    if (pos) ref.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
+  }, [pos]);
 
   useEffect(() => {
     const away = (e: Event) => {

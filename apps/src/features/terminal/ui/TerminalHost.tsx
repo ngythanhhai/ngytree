@@ -1,7 +1,7 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { PlusIcon, TerminalSquareIcon } from "lucide-react";
 import { useDragTerminal } from "@/entities/file";
-import { NewSessionMenu, panesOf, useSessions } from "@/entities/session";
+import { NewSessionMenu, panesOf, useLinkMenu, useSessions } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { Button } from "@/shared/ui/button";
 import { useFileDrop } from "../model/useFileDrop";
@@ -32,6 +32,13 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
     if (id === panes.right) return { kind: "right", ratio: panes.ratio };
     return { kind: "hidden" };
   };
+
+  // The link menu belongs to the terminal it was opened in: it goes when that one is hidden or closed.
+  const menuId = useLinkMenu((s) => s.menu?.id);
+  const menuShown = menuId !== undefined && placeOf(menuId).kind !== "hidden";
+  useEffect(() => {
+    if (menuId !== undefined && !menuShown) useLinkMenu.getState().close();
+  }, [menuId, menuShown]);
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
     const host = hostRef.current;
