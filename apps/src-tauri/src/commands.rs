@@ -3,7 +3,7 @@
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD as B64;
 use ngytree_core::chat::{
-    AgentSummary, ChatLink, ChatRoot, ChatSummary, ChatTranscript, ClaudeStore,
+    AgentSummary, ChatLink, ChatRoot, ChatSummary, ChatTranscript, ClaudeStore, missing_paths,
 };
 use ngytree_core::encoding::{ENCODINGS, EncodingInfo, FileContent};
 use ngytree_core::fs::{self as ngyfs, DirEntryInfo, EntryKind, FileStamp};
@@ -282,6 +282,12 @@ fn claude() -> Result<ClaudeStore> {
 pub async fn chat_links(sessions: Sessions<'_>) -> Result<Vec<ChatLink>> {
     let shells = sessions.pids();
     blocking(move || Ok(claude().map_or_else(|_| Vec::new(), |store| store.links(&shells)))).await
+}
+
+/// Which of `paths` no longer exist, for the scripts a session's commands run.
+#[tauri::command]
+pub async fn paths_missing(paths: Vec<String>) -> Result<Vec<String>> {
+    blocking(move || Ok(missing_paths(&paths))).await
 }
 
 /// Past chats of the repo at `root`: its subfolders and its other worktrees included.

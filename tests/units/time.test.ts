@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clockTime, duration, relativeTime } from "@/shared/lib/time";
+import { clockTime, duration, hms, relativeTime } from "@/shared/lib/time";
 
 describe("time helpers", () => {
   it("gives short ages", () => {
@@ -24,5 +24,17 @@ describe("duration", () => {
     expect(duration(65 * 60_000)).toBe("1h 5m");
     expect(duration(120 * 60_000)).toBe("2h");
     expect(duration(-5)).toBe("<1m");
+  });
+});
+
+describe("hms", () => {
+  it("counts to the second", () => {
+    expect(hms(0)).toBe("0s");
+    expect(hms(7_400)).toBe("7s");
+    expect(hms(59_999)).toBe("59s");
+    expect(hms(125_000)).toBe("2m 05s");
+    expect(hms(3_725_000)).toBe("1h 02m 05s");
+    expect(hms(7_200_000)).toBe("2h 00m 00s");
+    expect(hms(-5)).toBe("0s");
   });
 });
