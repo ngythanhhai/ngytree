@@ -3,6 +3,9 @@ import type { AgentSummary, ChatLink, ChatSummary, ChatTranscript } from "../mod
 
 export const chatLinks = () => call<ChatLink[]>("chat_links");
 
+/** Which of `paths` no longer exist. */
+export const pathsMissing = (paths: string[]) => call<string[]>("paths_missing", { paths });
+
 /** Past chats of the repo at `root`, its subfolders and other worktrees included. */
 export const chatList = (root: string) => call<ChatSummary[]>("chat_list", { root });
 

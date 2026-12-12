@@ -28,6 +28,17 @@ export function relativeTime(ms: number, now: number = Date.now()): string {
   return new Date(ms).toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
+/** A length of time to the second: "7s", "2m 05s" or "1h 02m 05s". */
+export function hms(ms: number): string {
+  const total = Math.floor(Math.max(0, ms) / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const two = (n: number) => String(n).padStart(2, "0");
+  if (h) return `${h}h ${two(m)}m ${two(total % 60)}s`;
+  if (m) return `${m}m ${two(total % 60)}s`;
+  return `${total}s`;
+}
+
 /** A short length of time such as "<1m", "4m" or "1h 5m". */
 export function duration(ms: number): string {
   const minutes = Math.floor(Math.max(0, ms) / 60_000);

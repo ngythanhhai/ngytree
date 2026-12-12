@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { errorMessage, isNgyError, logOnce } from "@/shared/api";
-import { chatAgents, chatLinks, chatRead, chatReadAgent } from "../api/chat";
+import { chatAgents, chatLinks, chatRead, chatReadAgent, pathsMissing } from "../api/chat";
+import { commandPath } from "../lib/command";
 import { anyRunning } from "./agent-state";
 import type { AgentSummary, ChatEntry, ChatLink, ChatRef } from "./types";
 
@@ -19,18 +20,27 @@ export interface RunningTask {
   startedAt: number;
 }
 
+/** A command that ran and has ended, by when the list noticed it. */
+export interface FinishedTask extends RunningTask {
+  endedAt: number;
+}
+
 interface ChatState {
   /** The conversation running in each terminal session, by session id. */
   links: Record<number, ChatRef | undefined>;
   /** The commands each session's chat is running, by session id. A session with none has no entry. */
   tasks: Record<number, RunningTask[] | undefined>;
+  /** The longer commands of each session that have ended, newest first. Gone with the session's chat. */
+  finished: Record<number, FinishedTask[] | undefined>;
+  /** Paths of scripts the commands above were started from that no longer exist. */
+  gone: Record<string, true | undefined>;
   /** Transcripts by `transcriptKey`: a chat's own, or one of its subagents'. */
   transcripts: Record<string, TranscriptState | undefined>;
   /** The subagents of each chat, by `chatKey`. */
   agents: Record<string, AgentSummary[] | undefined>;
 }
 
-export const useChats = create<ChatState>(() => ({ links: {}, tasks: {}, transcripts: {}, agents: {} }));
+export const useChats = create<ChatState>(() => ({ links: {}, tasks: {}, finished: {}, gone: {}, transcripts: {}, agents: {} }));
 
 export const chatKey = (chat: ChatRef) => `${chat.provider}:${chat.id}`;
 /** A chat's transcript, or with `agent` the transcript of one of its subagents. */
@@ -60,11 +70,25 @@ function sameTasks(a: ChatState["tasks"], b: ChatState["tasks"]): boolean {
   });
 }
 
+/** A command that ran for less than this is not kept once it ends: most are `git status`-sized. */
+const MIN_FINISHED_MS = 5000;
+const MAX_FINISHED = 5;
+/** Polls come this far apart; a longer gap means the window was hidden and nothing was watching. */
+const LINK_POLL_MS = 3000;
+let lastApply = 0;
+
+const sameTask = (a: RunningTask, b: RunningTask) => a.pid === b.pid && a.command === b.command;
+
 export function applyLinks(list: ChatLink[]) {
   const next: ChatState["links"] = {};
   const tasks: ChatState["tasks"] = {};
+  const finished: ChatState["finished"] = {};
   const before = useChats.getState();
   const now = Date.now();
+  const gap = now - lastApply;
+  lastApply = now;
+  // It was running at the last poll and gone at this one: it ended somewhere in between.
+  const endedAt = gap >= 0 && gap <= 2 * LINK_POLL_MS ? now - gap / 2 : now;
   for (const l of list) {
     next[l.session] = l.chat;
     if (!l.tasks?.length) continue;
@@ -78,8 +102,51 @@ export function applyLinks(list: ChatLink[]) {
         },
     );
   }
+  for (const session of Object.keys(next).map(Number)) {
+    const running = tasks[session] ?? [];
+    const ended = (before.tasks[session] ?? [])
+      .filter((p) => !running.some((t) => sameTask(p, t)) && endedAt - p.startedAt >= MIN_FINISHED_MS)
+      .map((p) => ({ ...p, endedAt }));
+    const kept = [...ended, ...(before.finished[session] ?? [])].slice(0, MAX_FINISHED);
+    if (kept.length) finished[session] = kept;
+  }
   if (!sameLinks(before.links, next)) useChats.setState({ links: next });
   if (!sameTasks(before.tasks, tasks)) useChats.setState({ tasks });
+  if (!sameFinished(before.finished, finished)) useChats.setState({ finished });
+}
+
+function sameFinished(a: ChatState["finished"], b: ChatState["finished"]): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => {
+    const x = a[Number(k)];
+    const y = b[Number(k)];
+    return !!x && !!y && x.length === y.length && x.every((t, i) => t === y[i]);
+  });
+}
+
+/** Asks which scripts the listed commands were started from no longer exist. */
+export async function refreshGone(): Promise<void> {
+  const s = useChats.getState();
+  const paths = new Set<string>();
+  for (const list of [...Object.values(s.tasks), ...Object.values(s.finished)]) {
+    for (const t of list ?? []) {
+      const p = commandPath(t.command);
+      if (p) paths.add(p);
+    }
+  }
+  let next: ChatState["gone"] = {};
+  if (paths.size) {
+    try {
+      for (const p of await pathsMissing([...paths])) next[p] = true;
+    } catch (e) {
+      logOnce("warn", `Could not check whether scripts still exist: ${errorMessage(e)}`);
+      return;
+    }
+  }
+  const have = useChats.getState().gone;
+  const same = Object.keys(have).length === Object.keys(next).length && Object.keys(next).every((k) => have[k]);
+  if (!same) useChats.setState({ gone: next });
 }
 
 const inflight = new Set<string>();
@@ -115,7 +182,6 @@ export async function refreshTranscript(chat: ChatRef, agent?: string): Promise<
   }
 }
 
-const LINK_POLL_MS = 3000;
 const TRANSCRIPT_POLL_MS = 2500;
 
 /** Keeps the session-to-conversation links fresh while `enabled` and the window is visible. */
@@ -127,7 +193,9 @@ export function useChatLinkPolling(enabled: boolean): void {
       if (document.hidden) return;
       chatLinks()
         .then((links) => {
-          if (!stopped) applyLinks(links);
+          if (stopped) return;
+          applyLinks(links);
+          void refreshGone();
         })
         .catch((e) => logOnce("warn", `Could not look up chats in sessions: ${errorMessage(e)}`));
     };

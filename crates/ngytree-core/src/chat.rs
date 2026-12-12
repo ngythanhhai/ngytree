@@ -923,6 +923,26 @@ fn background_tasks(table: &[Proc], claude: u32) -> Vec<BackgroundTask> {
     tasks
 }
 
+/// Most paths `missing_paths` looks at in one call.
+const MAX_PATHS: usize = 64;
+
+/// Which of `paths` no longer exist: the scripts a session's commands were started
+/// from, for the list to say one was deleted. It looks only at absolute paths and
+/// tells nothing about a file but whether it is there; one it cannot tell about
+/// (no permission to look) counts as present.
+pub fn missing_paths(paths: &[String]) -> Vec<String> {
+    paths
+        .iter()
+        .take(MAX_PATHS)
+        .filter(|p| {
+            let path = Path::new(p.as_str());
+            path.is_absolute()
+                && matches!(fs::metadata(path), Err(e) if e.kind() == std::io::ErrorKind::NotFound)
+        })
+        .cloned()
+        .collect()
+}
+
 /// Every process below `root`, nearest first.
 fn descendants(table: &[Proc], root: u32) -> Vec<u32> {
     let children = children_of(table);
@@ -1829,6 +1849,27 @@ mod tests {
         let seen: Vec<_> = tasks.iter().map(|t| (t.pid, t.elapsed_secs)).collect();
         assert_eq!(seen, vec![(111, 90), (122, 30)]);
         assert_eq!(tasks[0].command, "/usr/bin/python3 s.py");
+    }
+
+    #[test]
+    fn names_the_paths_that_are_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let here = dir.path().join("s.py");
+        fs::write(&here, "").unwrap();
+        let gone = dir.path().join("gone.py");
+        let paths = [
+            here.to_string_lossy().into_owned(),
+            gone.to_string_lossy().into_owned(),
+            "relative.py".to_string(),
+            "bad\0path".to_string(),
+        ];
+        assert_eq!(
+            missing_paths(&paths),
+            vec![gone.to_string_lossy().into_owned()]
+        );
+        assert!(missing_paths(&[]).is_empty());
+        let many: Vec<String> = (0..200).map(|i| format!("/no/such/{i}")).collect();
+        assert_eq!(missing_paths(&many).len(), MAX_PATHS);
     }
 
     #[test]

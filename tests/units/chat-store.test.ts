@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const { read, readAgent, agents, logs } = vi.hoisted(() => ({
+const { read, readAgent, agents, missing, logs } = vi.hoisted(() => ({
+  missing: vi.fn(),
   read: vi.fn(),
   readAgent: vi.fn(),
   agents: vi.fn(),
@@ -13,6 +14,7 @@ vi.mock("@/entities/chat/api/chat", () => ({
   chatAgents: (...args: unknown[]) => agents(...args),
   chatLinks: vi.fn(),
   chatList: vi.fn(),
+  pathsMissing: (...args: unknown[]) => missing(...args),
 }));
 vi.mock("@/shared/api/invoke", async (orig) => ({
   ...(await orig<typeof import("@/shared/api/invoke")>()),
@@ -22,7 +24,7 @@ vi.mock("@/shared/api/invoke", async (orig) => ({
   },
 }));
 
-import { applyLinks, refreshAgents, refreshTranscript, transcriptKey, useChats } from "@/entities/chat/model/store";
+import { applyLinks, refreshAgents, refreshGone, refreshTranscript, transcriptKey, useChats } from "@/entities/chat/model/store";
 
 const chat = { provider: "claude" as const, id: "abc", cwd: "/work" };
 const entry = { id: "u1", kind: "user" as const, text: "hi" };
@@ -31,8 +33,9 @@ beforeEach(() => {
   read.mockReset();
   readAgent.mockReset();
   agents.mockReset();
+  missing.mockReset();
   logs.length = 0;
-  useChats.setState({ links: {}, tasks: {}, transcripts: {}, agents: {} });
+  useChats.setState({ links: {}, tasks: {}, finished: {}, gone: {}, transcripts: {}, agents: {} });
 });
 
 describe("refreshTranscript", () => {
@@ -135,6 +138,115 @@ describe("applyLinks tasks", () => {
     applyLinks([{ session: 1, chat, tasks: [task] }]);
     applyLinks([{ session: 1, chat, tasks: [{ ...task, command: "sleep 1", elapsedSecs: 0 }] }]);
     expect(useChats.getState().tasks[1]?.[0].command).toBe("sleep 1");
+  });
+});
+
+describe("finished commands", () => {
+  const task = { pid: 7, command: "/usr/bin/python3 /w/s.py", elapsedSecs: 10 };
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("keeps a command that ended, with how long it ran", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    vi.setSystemTime(1_003_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    // Seen at the last poll, gone at this one: it ended halfway between.
+    expect(useChats.getState().finished[1]).toEqual([
+      { pid: 7, command: task.command, startedAt: 990_000, endedAt: 1_001_500 },
+    ]);
+    expect(useChats.getState().tasks).toEqual({});
+  });
+
+  it("does not keep a short command, and keeps at most five, newest first", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [{ pid: 99, command: "git status", elapsedSecs: 1 }] }]);
+    vi.setSystemTime(1_003_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    expect(useChats.getState().finished).toEqual({});
+
+    for (let pid = 1; pid <= 7; pid++) {
+      applyLinks([{ session: 1, chat, tasks: [{ pid, command: `job ${pid}`, elapsedSecs: 30 }] }]);
+      vi.advanceTimersByTime(3000);
+      applyLinks([{ session: 1, chat, tasks: [] }]);
+      vi.advanceTimersByTime(3000);
+    }
+    expect(useChats.getState().finished[1]?.map((t) => t.pid)).toEqual([7, 6, 5, 4, 3]);
+  });
+
+  it("counts it from when it was noticed when nothing watched for a while", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    vi.setSystemTime(1_600_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    expect(useChats.getState().finished[1]?.[0].endedAt).toBe(1_600_000);
+  });
+
+  it("forgets a session's commands with its chat", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    vi.setSystemTime(1_003_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    expect(useChats.getState().finished[1]).toHaveLength(1);
+    applyLinks([]);
+    expect(useChats.getState().finished).toEqual({});
+  });
+
+  it("keeps the same object when a poll changes nothing", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    vi.setSystemTime(1_003_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    const first = useChats.getState().finished;
+    vi.setSystemTime(1_006_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    expect(useChats.getState().finished).toBe(first);
+  });
+});
+
+describe("refreshGone", () => {
+  const task = { pid: 7, command: "/usr/bin/python3 /w/s.py", elapsedSecs: 10 };
+
+  it("marks the scripts that no longer exist, and only asks about commands that name one", async () => {
+    applyLinks([
+      {
+        session: 1,
+        chat,
+        tasks: [task, { pid: 8, command: "sleep 5", elapsedSecs: 1 }, { pid: 9, command: "python3 rel.py", elapsedSecs: 1 }],
+      },
+    ]);
+    missing.mockResolvedValue(["/w/s.py"]);
+    await refreshGone();
+    expect(missing).toHaveBeenCalledWith(["/w/s.py"]);
+    expect(useChats.getState().gone).toEqual({ "/w/s.py": true });
+
+    // The script is back: the mark goes.
+    missing.mockResolvedValue([]);
+    await refreshGone();
+    expect(useChats.getState().gone).toEqual({});
+  });
+
+  it("asks nothing when no command names a script", async () => {
+    applyLinks([{ session: 1, chat, tasks: [{ pid: 8, command: "sleep 5", elapsedSecs: 1 }] }]);
+    await refreshGone();
+    expect(missing).not.toHaveBeenCalled();
+  });
+
+  it("keeps what it knew when the check fails, and logs it", async () => {
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    missing.mockResolvedValueOnce(["/w/s.py"]);
+    await refreshGone();
+    missing.mockRejectedValueOnce(new Error("boom"));
+    await refreshGone();
+    expect(useChats.getState().gone).toEqual({ "/w/s.py": true });
+    expect(logs.some((l) => l.includes("Could not check whether scripts still exist"))).toBe(true);
   });
 });
 

@@ -160,6 +160,7 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `session_resize` | `id, cols, rows` | nothing |
 | `session_kill` | `id` | nothing |
 | `chat_links` | none | `{ session, chat, tasks }[]`: the Claude Code chat running in each session, and the commands it has running: `tasks` is `{ pid, command, elapsedSecs }[]`, oldest first, at most 20. Read from `ps` alone (see the right sidebar in `docs/spec/workspace.md`); empty when none are running or they cannot be read |
+| `paths_missing` | `paths` | the entries of `paths` (at most 64) that are absolute and do not exist. Says nothing else about a path. For the sidebar to mark a deleted script |
 | `chat_list` | `root` | past chats of the repo, its subfolders and its worktrees, newest first |
 | `chat_read` | `cwd, id, known_size?` | `{ size, title, from, entries }`, or `null` when it is still `known_size` bytes long. Given a `size` it sent before, `entries` holds only what was added and `from` says how many entries came before; `from` is 0 for the whole conversation. Only appended lines are parsed |
 | `chat_agents` | `cwd, id` | the subagents chat `id` started: `{ id, agentType, description, toolUseId?, state, depth, parentId?, startedAt?, updatedAt }[]`, in start order with each agent followed by the ones it started; one with no transcript yet comes last |
