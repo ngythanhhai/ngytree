@@ -1,10 +1,11 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { PlusIcon, TerminalSquareIcon } from "lucide-react";
 import { useDragTerminal } from "@/entities/file";
-import { NewSessionMenu, panesOf, useSessions } from "@/entities/session";
+import { NewSessionMenu, panesOf, useLinkMenu, useSessions } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { Button } from "@/shared/ui/button";
 import { useFileDrop } from "../model/useFileDrop";
+import { LinkMenu } from "./LinkMenu";
 import { TerminalView, type Place } from "./TerminalView";
 
 /**
@@ -31,6 +32,22 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
     if (id === panes.right) return { kind: "right", ratio: panes.ratio };
     return { kind: "hidden" };
   };
+
+  // The link menu points at a spot in the terminal it was opened in: it goes when that terminal is
+  // hidden or closed, or moves (a split, or back to one pane).
+  const menuId = useLinkMenu((s) => s.menu?.id);
+  const menuPlace = menuId === undefined ? undefined : placeOf(menuId).kind;
+  const openedAs = useRef<Place["kind"]>(undefined);
+  useEffect(() => {
+    if (menuPlace === undefined) {
+      openedAs.current = undefined;
+    } else if (menuPlace === "hidden" || (openedAs.current && openedAs.current !== menuPlace)) {
+      openedAs.current = undefined;
+      useLinkMenu.getState().close();
+    } else {
+      openedAs.current = menuPlace;
+    }
+  }, [menuId, menuPlace]);
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
     const host = hostRef.current;
@@ -93,6 +110,7 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
           <div className="mx-auto h-full w-px bg-border transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary group-active:bg-primary" />
         </div>
       )}
+      <LinkMenu />
       {repo && !hasActive && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground">
           <TerminalSquareIcon className="size-8 text-dim" />

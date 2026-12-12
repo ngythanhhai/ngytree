@@ -1,5 +1,5 @@
 import { useEffect, useRef } from "react";
-import { getTerminal, useSessions } from "@/entities/session";
+import { getTerminal, mountTerminal, useSessions } from "@/entities/session";
 import { cn } from "@/shared/lib";
 
 /** Where a terminal sits: the whole view, one pane of a split, or nowhere. */
@@ -38,10 +38,7 @@ export function TerminalView({
     const el = ref.current;
     const entry = getTerminal(id);
     if (!el || !entry) return;
-    if (!entry.host) {
-      entry.term.open(el);
-      entry.host = el;
-    }
+    if (!entry.host) mountTerminal(entry, el);
     let timer: ReturnType<typeof setTimeout> | undefined;
     const fit = () => {
       // A hidden terminal has no size; fitting it would collapse it to one cell.
