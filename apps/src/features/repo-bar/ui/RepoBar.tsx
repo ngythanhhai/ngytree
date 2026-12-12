@@ -20,6 +20,7 @@ const accent = (hue: number) => ({ "--repo": `oklch(0.78 0.13 ${hue})` }) as Rea
 
 function RepoTab({ repo, active, unread, onClose }: { repo: Repo; active: boolean; unread: boolean; onClose: () => void }) {
   const setActive = useRepos((s) => s.setActive);
+  const showUnread = unread && !active;
   return (
     <div
       role="tab"
@@ -34,9 +35,12 @@ function RepoTab({ repo, active, unread, onClose }: { repo: Repo; active: boolea
         active ? "bg-background text-foreground" : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
       )}
     >
-      <span className="size-2 shrink-0 rounded-full bg-repo" />
-      <span className="truncate font-medium">{repo.name}</span>
-      {unread && !active && <span className="size-1.5 shrink-0 rounded-full bg-primary" title="New terminal output" />}
+      {/* New output in a background repo is the halo on its own dot and a brighter name, not a second dot. */}
+      <span
+        title={showUnread ? "New terminal output" : undefined}
+        className={cn("size-2 shrink-0 rounded-full bg-repo", showUnread && "ring-[3px] ring-repo/35")}
+      />
+      <span className={cn("truncate font-medium", showUnread && "text-foreground")}>{repo.name}</span>
       <button
         type="button"
         aria-label={`Close ${repo.name}`}
