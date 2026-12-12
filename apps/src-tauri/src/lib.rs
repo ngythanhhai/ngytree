@@ -64,6 +64,7 @@ pub fn run() {
             commands::session_kill,
             commands::chat_links,
             commands::paths_missing,
+            commands::files_among,
             commands::chat_list,
             commands::chat_read,
             commands::chat_agents,

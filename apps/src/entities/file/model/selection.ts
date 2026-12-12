@@ -7,7 +7,7 @@ interface Selected {
   path: string | undefined;
   /** Every open file of the repo, in tab order. */
   open: string[];
-  /** Changes on every open, so opening the file already shown still reveals it. */
+  /** Changes on every open, so opening the file already shown still reveals it. 0: only tabs added in the background. */
   seq: number;
   /** Where the last open asked the editor to put the cursor (a search hit); absent for a plain open. */
   reveal?: Reveal;
@@ -23,6 +23,11 @@ interface SelectionState {
   byRoot: Record<string, Selected | undefined>;
   /** Opens `path` as a tab (at the end, if it is new) and shows it, with the cursor at `reveal` when given. */
   open: (root: string, path: string, reveal?: Reveal) => void;
+  /**
+   * Adds `path` as a tab without asking to show it: the file on screen, and the view, stay as they are.
+   * With no file open yet it becomes the current tab, with a `seq` of 0 (see `Selected.seq`).
+   */
+  add: (root: string, path: string) => void;
   /** Closes a tab. The neighbour to its right, else to its left, is shown instead. */
   close: (root: string, path: string) => void;
   clear: (root: string) => void;
@@ -51,6 +56,15 @@ export const useSelection = create<SelectionState>((set) => ({
       const prev = s.byRoot[root];
       const open = prev?.open.includes(path) ? prev.open : [...(prev?.open ?? []), path];
       return { byRoot: { ...s.byRoot, [root]: { path, open, seq: ++seq, reveal } } };
+    }),
+  add: (root, path) =>
+    set((s) => {
+      const prev = s.byRoot[root];
+      if (prev?.open.includes(path)) return s;
+      const next: Selected = prev
+        ? { ...prev, open: [...prev.open, path], path: prev.path ?? path }
+        : { path, open: [path], seq: 0 };
+      return { byRoot: { ...s.byRoot, [root]: next } };
     }),
   close: (root, path) =>
     set((s) => {

@@ -14,14 +14,23 @@ import { TerminalView, type Place } from "./TerminalView";
  * ones stay mounted so output keeps flowing, and a layout change moves views
  * instead of remounting them.
  */
-export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: boolean }) {
+export function TerminalHost({
+  repo,
+  visible,
+  onFilesDropped,
+}: {
+  repo: Repo | null;
+  visible: boolean;
+  /** Files dropped on a terminal, after their paths were typed into it. */
+  onFilesDropped?: (paths: string[]) => void;
+}) {
   const sessions = useSessions((s) => s.sessions);
   const activeId = useSessions((s) => (repo ? s.activeByRepo[repo.id] : undefined));
   const split = useSessions((s) => (repo ? s.splitByRepo[repo.id] : undefined));
   const hasActive = sessions.some((s) => s.id === activeId);
   const panes = panesOf(activeId, split);
   const hostRef = useRef<HTMLDivElement>(null);
-  const fileDropTarget = useFileDrop(visible && repo ? repo.id : null);
+  const fileDropTarget = useFileDrop(visible && repo ? repo.id : null, onFilesDropped);
   const treeDragTarget = useDragTerminal((s) => s.id);
   const dropTarget = fileDropTarget ?? treeDragTarget;
 

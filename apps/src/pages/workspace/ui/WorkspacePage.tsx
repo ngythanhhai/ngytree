@@ -1,4 +1,4 @@
-import { Activity, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Activity, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanelLeftDashedIcon, PanelLeftIcon, PanelRightDashedIcon, PanelRightIcon, SettingsIcon } from "lucide-react";
 import { ChatHistory } from "@/features/chat-history";
 import { FileTab, preloadEditor } from "@/features/editor";
@@ -19,7 +19,9 @@ import { requestCloseFile } from "../model/close-file";
 import { closeRepo } from "../model/close-repo";
 import { entryChanges } from "../model/entry-changes";
 import { useLayout } from "../model/layout";
+import { openDropped } from "../model/open-dropped";
 import { toggleSplit } from "../model/split-terminal";
+import { useFileViewDrop } from "../model/useFileViewDrop";
 import { useShortcuts } from "../model/useShortcuts";
 import { CenterTabs, type Tab } from "./CenterTabs";
 import { EmptyState } from "./EmptyState";
@@ -91,12 +93,21 @@ export function WorkspacePage() {
     const now = { repoId: repo?.id ?? null, seq: selection?.seq };
     const before = seen.current;
     seen.current = now;
-    if (now.repoId === before.repoId && now.seq !== undefined && now.seq !== before.seq) setTab("file");
+    // A seq of 0 is a tab added in the background (a file dropped on a terminal): nothing to bring forward.
+    if (now.repoId === before.repoId && now.seq && now.seq !== before.seq) setTab("file");
   }, [repo?.id, selection?.seq]);
   // The file row only exists while a file is open; with none, the terminal shows.
   const view: Tab = tab === "file" && selection?.path ? "file" : "terminal";
   const tabRef = useRef(view);
   tabRef.current = view;
+  // Files dropped on the File view open as tabs (on a terminal they type their paths, and open in the background).
+  const dropOnFileView = useCallback(
+    (paths: string[]) => {
+      if (repo) void openDropped(repo, paths, true);
+    },
+    [repo],
+  );
+  const fileViewDropping = useFileViewDrop(view === "file" && repo !== null, dropOnFileView);
   useEffect(() => {
     if (view === "file") setFileTabUsed(true);
   }, [view]);
@@ -191,13 +202,24 @@ export function WorkspacePage() {
             <CenterTabs repo={repo} tab={view} onChange={setTab} />
             <div className="relative min-h-0 flex-1">
               <div className={cn("absolute inset-0", view !== "terminal" && "invisible")}>
-                <TerminalHost repo={repo} visible={view === "terminal"} />
+                <TerminalHost
+                  repo={repo}
+                  visible={view === "terminal"}
+                  onFilesDropped={(paths) => {
+                    // The tab only changes what the File row lists: if the File view was the last one
+                    // chosen, with no file open, adding a tab would bring it forward. Keep the terminal.
+                    setTab("terminal");
+                    void openDropped(repo, paths, false);
+                  }}
+                />
               </div>
               {fileTabUsed && (
-                <div className={cn("absolute inset-0", view !== "file" && "invisible")}>
+                // data-file-view: where a file dropped from Finder opens (see useFileViewDrop).
+                <div data-file-view className={cn("absolute inset-0", view !== "file" && "invisible")}>
                   <Suspense fallback={null}>
                     <FileTab repo={repo} visible={view === "file"} />
                   </Suspense>
+                  {fileViewDropping && <div className="pointer-events-none absolute inset-0 z-30 bg-repo/5 ring-2 ring-repo/60 ring-inset" />}
                 </div>
               )}
             </div>

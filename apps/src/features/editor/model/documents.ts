@@ -1,5 +1,5 @@
 import { fileStamp, isAtOrUnder, movedPath, readFile, readHeadFile, useDocs, writeFile, type FileContent, type FileStamp } from "@/entities/file";
-import { refreshGit } from "@/entities/repo";
+import { refreshGit, useRepos } from "@/entities/repo";
 import { errorMessage, isNgyError, logWrite } from "@/shared/api";
 import { basename, toast } from "@/shared/lib";
 import { monaco } from "./monaco";
@@ -355,7 +355,10 @@ async function writeDocument(path: string): Promise<boolean> {
     doc.savedVersion = version;
     useDocs.getState().patch(path, { root: doc.root, changedOnDisk: false });
     syncDirty(path);
-    void refreshGit(doc.root);
+    // The status of the open repo the file is in, which may not be the repo it is a tab of: a file dropped
+    // in from outside every open repo has none to refresh.
+    const owner = useRepos.getState().repos.find((r) => isAtOrUnder(doc.root, r.path));
+    if (owner) void refreshGit(owner.path);
     return true;
   } catch (e) {
     if (isNgyError(e) && e.kind === "conflict") {

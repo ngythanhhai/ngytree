@@ -37,6 +37,25 @@ describe("open files", () => {
     expect(state()?.path).toBe("/repo/b");
   });
 
+  it("adds a tab in the background without changing the file on screen or its seq", () => {
+    const { open, add } = useSelection.getState();
+    open(root, "/repo/a");
+    const seq = state()?.seq;
+    add(root, "/elsewhere/b.txt");
+    add(root, "/elsewhere/b.txt");
+    expect(state()?.open).toEqual(["/repo/a", "/elsewhere/b.txt"]);
+    expect(state()?.path).toBe("/repo/a");
+    expect(state()?.seq).toBe(seq);
+  });
+
+  it("makes a background tab the current one when no file is open, still without asking to show it", () => {
+    useSelection.getState().add(root, "/elsewhere/b.txt");
+    expect(state()).toMatchObject({ path: "/elsewhere/b.txt", open: ["/elsewhere/b.txt"], seq: 0 });
+    // A real open after that does ask: its seq is above 0.
+    useSelection.getState().open(root, "/elsewhere/b.txt");
+    expect(state()?.seq).toBeGreaterThan(0);
+  });
+
   it("picks no neighbour for a file that is not open", () => {
     expect(nextAfterClose(["/a"], "/b")).toBeUndefined();
   });
