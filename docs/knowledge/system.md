@@ -138,7 +138,7 @@ ngytree/
 
 All commands return `Result<T, NgyError>`. A failure reaches the frontend as `{ kind, message }` with `kind` one of `not_found`, `already_exists`, `invalid_input`, `outside_root`, `unsupported`, `io`, `git`, `session`, `conflict`.
 
-Every filesystem and git command takes the repo `root` and refuses paths that resolve outside it (`..` and symlinks included).
+Every filesystem and git command takes the repo `root` and refuses paths that resolve outside it (`..` and symlinks included). A file opened from outside the repo (dropped in from Finder) is read and saved with its own folder as the `root`, so the confinement still holds: the command can reach that folder and nothing else. `paths_missing` and `files_among` take no `root` and only say whether a path exists or is a file.
 
 | Command | Args | Returns |
 |---|---|---|
@@ -162,6 +162,7 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | `session_kill` | `id` | nothing |
 | `chat_links` | none | `{ session, chat, tasks }[]`: the Claude Code chat running in each session, and the commands it has running: `tasks` is `{ pid, command, elapsedSecs }[]`, oldest first, at most 20. Read from `ps` alone (see the right sidebar in `docs/spec/workspace.md`); empty when none are running or they cannot be read |
 | `paths_missing` | `paths` | the entries of `paths` (at most 64) that are absolute and do not exist. Says nothing else about a path. For the sidebar to mark a deleted script |
+| `files_among` | `paths` | the entries of `paths` (at most 64) that are absolute and are files; a symlink to a file comes back as the file it points at. Says nothing else about a path. For files dropped on the window, which may be folders and live anywhere |
 | `chat_list` | `root` | past chats of the repo, its subfolders and its worktrees, newest first |
 | `chat_read` | `cwd, id, known_size?` | `{ size, title, from, entries }`, or `null` when it is still `known_size` bytes long. Given a `size` it sent before, `entries` holds only what was added and `from` says how many entries came before; `from` is 0 for the whole conversation. Only appended lines are parsed |
 | `chat_agents` | `cwd, id` | the subagents chat `id` started: `{ id, agentType, description, toolUseId?, state, depth, parentId?, startedAt?, updatedAt }[]`, in start order with each agent followed by the ones it started; one with no transcript yet comes last |

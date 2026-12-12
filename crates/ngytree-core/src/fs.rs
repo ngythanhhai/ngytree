@@ -612,6 +612,34 @@ fn trash(_path: &Path) -> Result<()> {
     ))
 }
 
+/// The most paths `files_among` looks at.
+const MAX_FILES_AMONG: usize = 64;
+
+/// The entries of `paths` that are files, in order: for files dropped on the window, which
+/// may hold folders too and live anywhere on disk. Only absolute paths count. A symlink to a
+/// file comes back as the file it points at, because opening it needs the real folder. Says
+/// nothing about a path that is not a file, or cannot be looked at.
+pub fn files_among(paths: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    paths
+        .iter()
+        .take(MAX_FILES_AMONG)
+        .filter_map(|p| {
+            let path = Path::new(p);
+            if !path.is_absolute() {
+                return None;
+            }
+            if fs::symlink_metadata(path).ok()?.is_symlink() {
+                let real = fs::canonicalize(path).ok()?;
+                return real.is_file().then(|| real.to_string_lossy().into_owned());
+            }
+            path.is_file().then(|| p.clone())
+        })
+        // A file dropped together with a link to it is one file, one tab.
+        .filter(|p| seen.insert(p.clone()))
+        .collect()
+}
+
 /// Like `resolve_existing`, but the path may not exist (for example a file, or a
 /// whole folder, deleted in the working tree). The nearest existing ancestor must
 /// be inside `root`, and the missing part must be plain names.
@@ -966,6 +994,42 @@ mod tests {
             Err(NgyError::OutsideRoot(_))
         ));
         assert!(!d.path().join("a.txt").exists());
+    }
+
+    #[test]
+    fn picks_the_files_out_of_dropped_paths() {
+        let d = tempdir().unwrap();
+        let r = d.path().canonicalize().unwrap();
+        fs::create_dir(r.join("folder")).unwrap();
+        fs::write(r.join("a.txt"), "").unwrap();
+        fs::write(r.join("b.png"), "").unwrap();
+        let path = |name: &str| r.join(name).to_string_lossy().into_owned();
+        let got = files_among(&[
+            path("a.txt"),
+            path("folder"),
+            path("missing.txt"),
+            "relative.txt".into(),
+            path("b.png"),
+        ]);
+        assert_eq!(got, [path("a.txt"), path("b.png")]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn resolves_a_dropped_symlink_to_its_file() {
+        let d = tempdir().unwrap();
+        let r = d.path().canonicalize().unwrap();
+        fs::create_dir(r.join("real")).unwrap();
+        fs::write(r.join("real/a.txt"), "").unwrap();
+        std::os::unix::fs::symlink(r.join("real/a.txt"), r.join("link.txt")).unwrap();
+        std::os::unix::fs::symlink(r.join("real"), r.join("link-dir")).unwrap();
+        std::os::unix::fs::symlink(r.join("nowhere"), r.join("dangling")).unwrap();
+        let path = |name: &str| r.join(name).to_string_lossy().into_owned();
+        let got = files_among(&[path("link.txt"), path("link-dir"), path("dangling")]);
+        assert_eq!(got, [path("real/a.txt")]);
+        // The file and a link to it are one file.
+        let both = files_among(&[path("real/a.txt"), path("link.txt")]);
+        assert_eq!(both, [path("real/a.txt")]);
     }
 
     #[test]

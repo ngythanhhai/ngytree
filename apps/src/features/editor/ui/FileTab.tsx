@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DiffIcon, FileTextIcon, ImageIcon, ReplaceIcon, SaveIcon, SearchIcon, TriangleAlertIcon } from "lucide-react";
-import { isTextMedia, mediaKind, useDocs, useSelection } from "@/entities/file";
+import { isTextMedia, mediaKind, rootFor, useDocs, useSelection } from "@/entities/file";
 import { badgeFor, useGitStatus, type Repo } from "@/entities/repo";
 import { basename, cn, dirname, relativeTo } from "@/shared/lib";
 import {
@@ -49,6 +49,8 @@ const VIEW_BUTTONS = {
 export default function FileTab({ repo, visible }: { repo: Repo; visible: boolean }) {
   const selected = useSelection((s) => s.byRoot[repo.path]);
   const path = selected?.path;
+  // A file from outside the repo is read and saved through its own folder.
+  const root = path ? rootFor(repo.path, path) : repo.path;
   const meta = useDocs((s) => (path ? s.docs[path] : undefined));
   const status = useGitStatus(repo.path);
   const surface = useRef<SurfaceHandle>(null);
@@ -84,8 +86,8 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
   // changed on disk while its tab was in the background: check it on showing.
   // A preview reads the file itself; the editor loads it once the user switches.
   useEffect(() => {
-    if (path && !deleted && visible && !preview) void loadDocument(repo.path, path).then(() => refreshDocument(path));
-  }, [path, deleted, repo.path, visible, preview]);
+    if (path && !deleted && visible && !preview) void loadDocument(root, path).then(() => refreshDocument(path));
+  }, [path, deleted, root, visible, preview]);
 
   // Fetch the committed version while diffing; refetch when the encoding changes.
   const changeKey = change ? `${change.kind}:${change.staged}` : "";
@@ -95,11 +97,11 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
       setHead(null);
       return;
     }
-    void loadHead(repo.path, path, getModel(path)).then((model) => live && setHead({ path, model }));
+    void loadHead(root, path, getModel(path)).then((model) => live && setHead({ path, model }));
     return () => {
       live = false;
     };
-  }, [path, requested, repo.path, changeKey, meta?.encoding, meta?.status]);
+  }, [path, requested, root, changeKey, meta?.encoding, meta?.status]);
 
   // Pick up edits made outside the app: every open file when the window regains
   // focus, and the file on screen every few seconds (agents edit while the app has focus).
@@ -151,7 +153,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
     if (!deleted) void saveDocument(path);
   };
   const relDir = dirname(relativeTo(repo.path, path));
-  const reopen = (encoding: string) => (meta?.dirty ? setPendingEncoding(encoding) : void loadDocument(repo.path, path, { encoding }));
+  const reopen = (encoding: string) => (meta?.dirty ? setPendingEncoding(encoding) : void loadDocument(root, path, { encoding }));
 
   return (
     <div className="absolute inset-0 flex flex-col bg-background">
@@ -216,7 +218,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         <div className="flex items-center gap-2 border-b border-modified/30 bg-modified/10 px-3 py-1.5 text-[0.78125rem] text-modified">
           <TriangleAlertIcon className="size-4 shrink-0" />
           <span className="min-w-0 flex-1">{basename(path)} changed on disk while you had unsaved edits.</span>
-          <Button size="xs" variant="outline" onClick={() => void loadDocument(repo.path, path, { encoding: meta.encoding, force: true })}>
+          <Button size="xs" variant="outline" onClick={() => void loadDocument(root, path, { encoding: meta.encoding, force: true })}>
             Discard mine and reload
           </Button>
           <Button size="xs" variant="outline" onClick={() => void keepMine(path)} title="The next save overwrites the copy on disk">
@@ -239,13 +241,13 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
           original={mode === "diff" ? original : null}
           readOnly={readOnly}
           onSave={save}
-          onCursor={(line, column) => meta && useDocs.getState().patch(path, { root: repo.path, line, column })}
+          onCursor={(line, column) => meta && useDocs.getState().patch(path, { root, line, column })}
           ref={surface}
         />
         {preview && media && (
           <MediaView
             key={path}
-            root={repo.path}
+            root={root}
             path={path}
             kind={media}
             deleted={deleted}
@@ -259,7 +261,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
         {!preview && !deleted && meta?.status === "error" && (
           <Message title="Could not open this file">
             <p>{meta.error}</p>
-            <Button className="mt-3" size="sm" variant="outline" onClick={() => void loadDocument(repo.path, path, { force: true })}>
+            <Button className="mt-3" size="sm" variant="outline" onClick={() => void loadDocument(root, path, { force: true })}>
               Try again
             </Button>
           </Message>
@@ -293,7 +295,7 @@ export default function FileTab({ repo, visible }: { repo: Repo; visible: boolea
             <AlertDialogCancel>Keep editing</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (pendingEncoding) void loadDocument(repo.path, path, { encoding: pendingEncoding });
+                if (pendingEncoding) void loadDocument(root, path, { encoding: pendingEncoding });
                 setPendingEncoding(null);
               }}
             >

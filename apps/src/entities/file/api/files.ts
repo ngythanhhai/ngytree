@@ -43,6 +43,12 @@ export const moveEntry = (root: string, path: string, destDir: string) =>
 export const copyEntry = (root: string, path: string, destDir: string) =>
   call<string>("copy_entry", { root, path, destDir });
 
+/**
+ * Which of the absolute `paths` are files, for files dropped on the window (they may be folders,
+ * and live anywhere). A symlink to a file comes back as the file it points at.
+ */
+export const filesAmong = (paths: string[]) => call<string[]>("files_among", { paths });
+
 /** Moves a file or folder, with everything in it, to the Trash. */
 export const deleteEntry = (root: string, path: string) => call<void>("delete_entry", { root, path });
 

@@ -303,6 +303,12 @@ pub async fn paths_missing(paths: Vec<String>) -> Result<Vec<String>> {
     blocking(move || Ok(missing_paths(&paths))).await
 }
 
+/// Which of `paths` are files (symlinks to files resolved), for files dropped on the window.
+#[tauri::command]
+pub async fn files_among(paths: Vec<String>) -> Result<Vec<String>> {
+    blocking(move || Ok(ngyfs::files_among(&paths))).await
+}
+
 /// Past chats of the repo at `root`: its subfolders and its other worktrees included.
 #[tauri::command]
 pub async fn chat_list(root: String) -> Result<Vec<ChatSummary>> {

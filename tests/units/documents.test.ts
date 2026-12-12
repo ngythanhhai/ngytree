@@ -68,7 +68,8 @@ vi.mock("@/entities/file/api/files", () => ({
   renameEntry: vi.fn(),
   deleteEntry: vi.fn(),
 }));
-vi.mock("@/entities/repo", () => ({ refreshGit: vi.fn() }));
+// The tests' root, "/r", is an open repo: saving a file in it refreshes its git status.
+vi.mock("@/entities/repo", () => ({ refreshGit: vi.fn(), useRepos: { getState: () => ({ repos: [{ path: "/r" }] }) } }));
 
 import { useDocs } from "@/entities/file/model/documents";
 import {
@@ -125,6 +126,31 @@ describe("loadDocument", () => {
     // The save names the stamp the file had when it was read.
     expect(writeFile).toHaveBeenCalledWith("/r", "/r/d.txt", "two", "UTF-8", false, { size: 3, modified: 1000 });
     expect(meta("/r/d.txt")?.dirty).toBe(false);
+  });
+
+  it("reads and saves a file from outside the repo through its own folder, without touching git status", async () => {
+    const { refreshGit } = await import("@/entities/repo");
+    vi.mocked(refreshGit).mockClear();
+    readFile.mockResolvedValue(text("log"));
+    writeFile.mockResolvedValue({ size: 4, modified: 2000 });
+    await loadDocument("/Users/me/Downloads", "/Users/me/Downloads/log.txt");
+    expect(readFile).toHaveBeenCalledWith("/Users/me/Downloads", "/Users/me/Downloads/log.txt", undefined);
+    edit("/Users/me/Downloads/log.txt", "logs");
+    expect(await saveDocument("/Users/me/Downloads/log.txt")).toBe(true);
+    expect(writeFile.mock.calls[0][0]).toBe("/Users/me/Downloads");
+    expect(refreshGit).not.toHaveBeenCalled();
+  });
+
+  it("refreshes the status of the open repo a dropped file is in, not the one it is a tab of", async () => {
+    const { refreshGit } = await import("@/entities/repo");
+    vi.mocked(refreshGit).mockClear();
+    readFile.mockResolvedValue(text("x"));
+    writeFile.mockResolvedValue({ size: 2, modified: 2000 });
+    // Read through its own folder, which lies inside the open repo "/r".
+    await loadDocument("/r/src", "/r/src/n.ts");
+    edit("/r/src/n.ts", "xy");
+    expect(await saveDocument("/r/src/n.ts")).toBe(true);
+    expect(refreshGit).toHaveBeenCalledWith("/r");
   });
 
   it("keeps the newest request when an older read finishes last", async () => {
