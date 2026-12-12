@@ -68,7 +68,7 @@ export function BackgroundList({ session }: { session: number }) {
   if (!tasks?.length && !finished?.length) return null;
 
   return (
-    <ul aria-label="Running commands" className="ml-[13px] border-l border-border pl-0.5">
+    <ul aria-label="Commands" className="ml-[13px] border-l border-border pl-0.5">
       {tasks?.map((t) => (
         <TaskRow key={`${t.pid}:${t.command}`} task={t} now={now} />
       ))}

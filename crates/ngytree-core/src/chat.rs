@@ -1862,6 +1862,8 @@ mod tests {
             gone.to_string_lossy().into_owned(),
             "relative.py".to_string(),
             "bad\0path".to_string(),
+            // Absolute, so it is looked at: an error that is not "not found" is not "gone".
+            "/bad\0path".to_string(),
         ];
         assert_eq!(
             missing_paths(&paths),

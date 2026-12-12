@@ -30,6 +30,20 @@ describe("commandPath", () => {
     expect(commandPath("python3 -u /w/s.py")).toBe("/w/s.py");
   });
 
+  it("looks through env, and finds no script in inline code or a module", () => {
+    expect(commandPath("/usr/bin/env python3 /w/s.py")).toBe("/w/s.py");
+    expect(commandPath("env -i FOO=1 /w/run.sh")).toBe("/w/run.sh");
+    expect(commandPath("env")).toBeUndefined();
+    expect(commandPath("bash -c sleep 10 && rm /tmp/lock")).toBeUndefined();
+    expect(commandPath("python3 -m http.server -d /tmp/site")).toBeUndefined();
+    expect(commandPath("node -e console.log(1) /w/x")).toBeUndefined();
+  });
+
+  it("takes the first argument that is not a flag, and only if it is a path", () => {
+    expect(commandPath("python3 -u -B /w/s.py /w/other")).toBe("/w/s.py");
+    expect(commandPath("python3 -u s.py /w/other")).toBeUndefined();
+  });
+
   it("is the program itself when that is a script, not an interpreter", () => {
     expect(commandPath("/w/run.sh --fast /data/x")).toBe("/w/run.sh");
   });

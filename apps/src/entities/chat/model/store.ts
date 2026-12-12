@@ -86,9 +86,12 @@ export function applyLinks(list: ChatLink[]) {
   const before = useChats.getState();
   const now = Date.now();
   const gap = now - lastApply;
+  const seenAt = lastApply;
   lastApply = now;
   // It was running at the last poll and gone at this one: it ended somewhere in between.
-  const endedAt = gap >= 0 && gap <= 2 * LINK_POLL_MS ? now - gap / 2 : now;
+  // After a long gap (the window was hidden) nothing says when, so it counts only up to
+  // when it was last seen running: "at least this long", never a time it did not run.
+  const endedAt = gap >= 0 && gap <= 2 * LINK_POLL_MS ? now - gap / 2 : seenAt;
   for (const l of list) {
     next[l.session] = l.chat;
     if (!l.tasks?.length) continue;
@@ -103,6 +106,8 @@ export function applyLinks(list: ChatLink[]) {
     );
   }
   for (const session of Object.keys(next).map(Number)) {
+    // Another chat now runs in the session: what the old one ran is not carried over.
+    if (before.links[session]?.id !== next[session]?.id) continue;
     const running = tasks[session] ?? [];
     const ended = (before.tasks[session] ?? [])
       .filter((p) => !running.some((t) => sameTask(p, t)) && endedAt - p.startedAt >= MIN_FINISHED_MS)
@@ -125,8 +130,12 @@ function sameFinished(a: ChatState["finished"], b: ChatState["finished"]): boole
   });
 }
 
+let goneRun = 0;
+
 /** Asks which scripts the listed commands were started from no longer exist. */
 export async function refreshGone(): Promise<void> {
+  // An answer that arrives after a newer question was asked is out of date.
+  const run = ++goneRun;
   const s = useChats.getState();
   const paths = new Set<string>();
   for (const list of [...Object.values(s.tasks), ...Object.values(s.finished)]) {
@@ -139,6 +148,7 @@ export async function refreshGone(): Promise<void> {
   if (paths.size) {
     try {
       for (const p of await pathsMissing([...paths])) next[p] = true;
+      if (run !== goneRun) return;
     } catch (e) {
       logOnce("warn", `Could not check whether scripts still exist: ${errorMessage(e)}`);
       return;

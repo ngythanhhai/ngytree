@@ -178,13 +178,27 @@ describe("finished commands", () => {
     expect(useChats.getState().finished[1]?.map((t) => t.pid)).toEqual([7, 6, 5, 4, 3]);
   });
 
-  it("counts it from when it was noticed when nothing watched for a while", () => {
+  it("counts it only up to when it was last seen when nothing watched for a while", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [task, { pid: 9, command: "git status", elapsedSecs: 1 }] }]);
+    vi.setSystemTime(1_600_000);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    // Not 10 minutes later, and the one that ran a second is not kept as a long one.
+    expect(useChats.getState().finished[1]).toEqual([
+      { pid: 7, command: task.command, startedAt: 990_000, endedAt: 1_000_000 },
+    ]);
+  });
+
+  it("does not carry a chat's commands over to another chat in the same session", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
     applyLinks([{ session: 1, chat, tasks: [task] }]);
-    vi.setSystemTime(1_600_000);
+    vi.setSystemTime(1_003_000);
     applyLinks([{ session: 1, chat, tasks: [] }]);
-    expect(useChats.getState().finished[1]?.[0].endedAt).toBe(1_600_000);
+    expect(useChats.getState().finished[1]).toHaveLength(1);
+    applyLinks([{ session: 1, chat: { ...chat, id: "other" }, tasks: [] }]);
+    expect(useChats.getState().finished).toEqual({});
   });
 
   it("forgets a session's commands with its chat", () => {
@@ -230,6 +244,18 @@ describe("refreshGone", () => {
     // The script is back: the mark goes.
     missing.mockResolvedValue([]);
     await refreshGone();
+    expect(useChats.getState().gone).toEqual({});
+  });
+
+  it("ignores an answer that arrives after a newer one", async () => {
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    let late: (paths: string[]) => void = () => {};
+    missing.mockReturnValueOnce(new Promise<string[]>((resolve) => (late = resolve)));
+    const first = refreshGone();
+    missing.mockResolvedValueOnce([]);
+    await refreshGone();
+    late(["/w/s.py"]);
+    await first;
     expect(useChats.getState().gone).toEqual({});
   });
 
