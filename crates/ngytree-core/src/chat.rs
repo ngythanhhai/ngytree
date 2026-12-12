@@ -802,11 +802,16 @@ fn parse_ps(text: &str) -> Vec<Proc> {
             let pid = field()?.parse().ok()?;
             let ppid = field()?.parse().ok()?;
             let elapsed = parse_etime(field()?)?;
+            let command = rest.trim_end();
+            // A process that is exiting can print no command.
+            if command.is_empty() {
+                return None;
+            }
             Some(Proc {
                 pid,
                 ppid,
                 elapsed,
-                command: rest.trim_end().to_string(),
+                command: command.to_string(),
             })
         })
         .collect()
@@ -840,17 +845,10 @@ fn children_of(table: &[Proc]) -> HashMap<u32, Vec<&Proc>> {
     children
 }
 
-/// Processes a Claude Code process started this long after it did count as commands
-/// it ran. Its own helpers (MCP servers, plugins) start with it and keep running.
-const STARTUP_GRACE_SECS: u64 = 10;
 /// Longest command line kept, in characters.
 const MAX_COMMAND_CHARS: usize = 300;
 /// Most commands reported per session.
 const MAX_TASKS: usize = 20;
-
-/// Programs Claude Code starts for itself, not for the user's work: it keeps the
-/// Mac awake with `caffeinate` while it runs.
-const OWN_HELPERS: [&str; 1] = ["caffeinate"];
 
 fn program_name(command: &str) -> &str {
     let program = command.split_whitespace().next().unwrap_or("");
@@ -872,14 +870,16 @@ fn is_shell(command: &str) -> bool {
 
 /// The commands the Claude Code process `claude` is running: below each
 /// shell it started, the first process that is not a shell. Oldest first.
+/// A process `claude` starts directly, not through a shell, is one of its own
+/// helpers and is not listed.
 ///
 /// Reading `ps` is the only thing this relies on, so it does not break when
 /// Claude Code changes its files. When a shell has nothing below it, what it runs
 /// cannot be read: that is logged and nothing is listed for it.
 fn background_tasks(table: &[Proc], claude: u32) -> Vec<BackgroundTask> {
-    let Some(me) = table.iter().find(|p| p.pid == claude) else {
+    if !table.iter().any(|p| p.pid == claude) {
         return Vec::new();
-    };
+    }
     let children = children_of(table);
     let mut tasks = Vec::new();
     let mut unreadable = false;
@@ -890,17 +890,15 @@ fn background_tasks(table: &[Proc], claude: u32) -> Vec<BackgroundTask> {
         .unwrap_or_default()
         .iter()
         .copied()
-        // Started after Claude Code settled in.
-        .filter(|p| p.elapsed.saturating_add(STARTUP_GRACE_SECS) < me.elapsed)
+        // Claude Code runs every command in a shell of its own, even a lone one. What it
+        // starts directly (MCP servers, plugins, `caffeinate`) is not a command it ran.
+        .filter(|p| is_shell(&p.command))
         .collect();
     while let Some(p) = stack.pop() {
         if !seen.insert(p.pid) || p.command.ends_with("<defunct>") {
             continue;
         }
         if !is_shell(&p.command) {
-            if OWN_HELPERS.contains(&program_name(&p.command)) {
-                continue;
-            }
             tasks.push(BackgroundTask {
                 pid: p.pid,
                 command: p.command.chars().take(MAX_COMMAND_CHARS).collect(),
@@ -1753,7 +1751,8 @@ mod tests {
              1 0 3-04:05:06 /sbin/launchd\n\
              garbage\n\
              12 1 xx:yy broken\n\
-             13 1 00:05\n",
+             13 1 00:05\n\
+             14 1 00:05 \n",
         );
         assert_eq!(
             table,
@@ -1803,9 +1802,12 @@ mod tests {
     fn lists_commands_run_below_a_shell() {
         let table = [
             proc(100, 1, 600, "claude"),
-            // Helpers that started with Claude Code.
+            // Claude Code's own helpers: started directly, not through a shell. An MCP server
+            // can start late, when Claude Code restarts it.
             proc(101, 100, 598, "bun run start"),
             proc(102, 101, 598, "bun server.ts"),
+            proc(103, 100, 40, "node mcp-server.js"),
+            proc(104, 103, 40, "node child.js"),
             // Two commands: one through a shell, one started by the shell it started.
             proc(
                 110,
@@ -1830,6 +1832,18 @@ mod tests {
     }
 
     #[test]
+    fn lists_a_command_started_right_after_claude_code() {
+        // `claude "npm run dev"`: the command starts 4 s into the session and runs for an hour.
+        let table = [
+            proc(100, 1, 3600, "claude"),
+            proc(110, 100, 3596, "/bin/zsh -c eval 'npm run dev'"),
+            proc(111, 110, 3596, "npm run dev"),
+        ];
+        let tasks = background_tasks(&table, 100);
+        assert_eq!(tasks.iter().map(|t| t.pid).collect::<Vec<_>>(), vec![111]);
+    }
+
+    #[test]
     fn lists_nothing_it_cannot_read() {
         // A shell with nothing below it: what it runs is unknown, so it is left out.
         let table = [
@@ -1844,9 +1858,12 @@ mod tests {
 
     #[test]
     fn keeps_command_lines_short_and_the_list_bounded() {
-        let mut table = vec![proc(100, 1, 600, "claude")];
+        let mut table = vec![
+            proc(100, 1, 600, "claude"),
+            proc(150, 100, 20, "/bin/zsh -c eval 'many'"),
+        ];
         for i in 0..30 {
-            table.push(proc(200 + i, 100, 20, &"é".repeat(1000)));
+            table.push(proc(200 + i, 150, 20, &"é".repeat(1000)));
         }
         let tasks = background_tasks(&table, 100);
         assert_eq!(tasks.len(), MAX_TASKS);

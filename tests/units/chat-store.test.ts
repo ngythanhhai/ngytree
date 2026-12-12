@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const { read, readAgent, agents, logs } = vi.hoisted(() => ({
   read: vi.fn(),
@@ -103,6 +103,10 @@ describe("applyLinks", () => {
 describe("applyLinks tasks", () => {
   const task = { pid: 7, command: "/usr/bin/python3 s.py", elapsedSecs: 90 };
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("lists a session's commands and keeps when each began across polls", () => {
     vi.useFakeTimers();
     vi.setSystemTime(1_000_000);
@@ -113,7 +117,6 @@ describe("applyLinks tasks", () => {
     vi.setSystemTime(1_003_000);
     applyLinks([{ session: 1, chat, tasks: [{ ...task, elapsedSecs: 93 }] }]);
     expect(useChats.getState().tasks).toBe(first);
-    vi.useRealTimers();
   });
 
   it("drops them when the command ends, the link has none, or the backend sends no list", () => {
