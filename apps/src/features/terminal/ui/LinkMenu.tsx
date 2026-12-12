@@ -24,8 +24,9 @@ function Menu({ menu }: { menu: LinkMenuTarget }) {
   useLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
-    const { width, height } = el.getBoundingClientRect();
-    setPos(menuPosition(menu.x, menu.y, { width, height }, { width: window.innerWidth, height: window.innerHeight }));
+    // Not getBoundingClientRect: it is scaled by the opening animation, which starts at 95%.
+    const size = { width: el.offsetWidth, height: el.offsetHeight };
+    setPos(menuPosition(menu.x, menu.y, size, { width: window.innerWidth, height: window.innerHeight }));
   }, [menu]);
 
   // A hidden element cannot take focus, so the keyboard moves in once it is placed and shown.

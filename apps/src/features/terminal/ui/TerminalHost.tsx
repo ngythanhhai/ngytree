@@ -33,12 +33,21 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
     return { kind: "hidden" };
   };
 
-  // The link menu belongs to the terminal it was opened in: it goes when that one is hidden or closed.
+  // The link menu points at a spot in the terminal it was opened in: it goes when that terminal is
+  // hidden or closed, or moves (a split, or back to one pane).
   const menuId = useLinkMenu((s) => s.menu?.id);
-  const menuShown = menuId !== undefined && placeOf(menuId).kind !== "hidden";
+  const menuPlace = menuId === undefined ? undefined : placeOf(menuId).kind;
+  const openedAs = useRef<Place["kind"]>(undefined);
   useEffect(() => {
-    if (menuId !== undefined && !menuShown) useLinkMenu.getState().close();
-  }, [menuId, menuShown]);
+    if (menuPlace === undefined) {
+      openedAs.current = undefined;
+    } else if (menuPlace === "hidden" || (openedAs.current && openedAs.current !== menuPlace)) {
+      openedAs.current = undefined;
+      useLinkMenu.getState().close();
+    } else {
+      openedAs.current = menuPlace;
+    }
+  }, [menuId, menuPlace]);
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
     const host = hostRef.current;
