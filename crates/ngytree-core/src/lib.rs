@@ -4,6 +4,7 @@ pub mod chat;
 pub mod encoding;
 pub mod fs;
 pub mod git;
+pub mod github;
 pub mod logfile;
 pub mod media;
 pub mod search;

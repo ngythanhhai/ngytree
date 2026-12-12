@@ -120,6 +120,79 @@ pub fn status(root: &Path) -> Result<GitStatus> {
     Ok(parse_status(&String::from_utf8_lossy(&out.stdout), &prefix))
 }
 
+/// A local branch, for the list in the Git view.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct Branch {
+    pub name: String,
+    /// The branch `HEAD` is on.
+    pub current: bool,
+    pub upstream: Option<String>,
+    /// Commits it has that its upstream has not, and the other way round. 0 with no upstream.
+    pub ahead: u32,
+    pub behind: u32,
+    /// It had an upstream, which is gone (deleted on the remote).
+    pub gone: bool,
+    /// When its latest commit was made, in seconds since the epoch.
+    pub committed: i64,
+    /// First line of its latest commit's message.
+    pub subject: String,
+}
+
+/// Local branches of the repo containing `root`, newest commit first. Empty outside a repo.
+pub fn branches(root: &Path) -> Result<Vec<Branch>> {
+    let out = git(
+        root,
+        &[
+            "for-each-ref",
+            "--sort=-committerdate",
+            "--format=%(HEAD)%1f%(refname:short)%1f%(upstream:short)%1f%(upstream:track)%1f%(committerdate:unix)%1f%(subject)",
+            "refs/heads",
+        ],
+    )?;
+    if !out.status.success() {
+        let err = stderr_of(&out);
+        if err.contains("not a git repository") {
+            return Ok(Vec::new());
+        }
+        return Err(NgyError::Git(err));
+    }
+    Ok(parse_branches(&String::from_utf8_lossy(&out.stdout)))
+}
+
+/// Reads `branches`' output: one branch per line, fields separated by `\x1f`.
+pub fn parse_branches(stdout: &str) -> Vec<Branch> {
+    stdout
+        .lines()
+        .filter_map(|line| {
+            let mut fields = line.splitn(6, '\x1f');
+            let head = fields.next()?;
+            let name = fields.next().filter(|n| !n.is_empty())?;
+            let upstream = fields.next().filter(|u| !u.is_empty());
+            let track = fields.next().unwrap_or_default();
+            let committed = fields.next().and_then(|t| t.parse().ok()).unwrap_or(0);
+            let subject = fields.next().unwrap_or_default();
+            // `[ahead 1, behind 2]`, `[ahead 3]`, `[gone]`, or nothing when level.
+            let count = |word: &str| {
+                track
+                    .trim_matches(['[', ']'])
+                    .split(", ")
+                    .find_map(|part| part.strip_prefix(word)?.trim().parse().ok())
+                    .unwrap_or(0)
+            };
+            Some(Branch {
+                name: name.to_string(),
+                current: head == "*",
+                upstream: upstream.map(str::to_string),
+                ahead: count("ahead"),
+                behind: count("behind"),
+                gone: track.contains("gone"),
+                committed,
+                subject: subject.to_string(),
+            })
+        })
+        .collect()
+}
+
 /// Folders of every worktree of the repo containing `root`, the main one
 /// first. Empty outside a repo.
 pub fn worktrees(root: &Path) -> Result<Vec<PathBuf>> {
@@ -628,6 +701,62 @@ mod tests {
     use super::*;
     use std::fs;
     use tempfile::tempdir;
+
+    #[test]
+    fn parses_the_branch_list() {
+        let raw = "*\x1fmain\x1forigin/main\x1f\x1f1700000300\x1fFix a thing\n\
+ \x1ffeat/x\x1forigin/feat/x\x1f[ahead 2, behind 1]\x1f1700000200\x1fWork: in, progress\n\
+ \x1fold\x1forigin/old\x1f[gone]\x1f1700000100\x1fOld\n\
+ \x1flocal-only\x1f\x1f\x1f1700000000\x1f\n\
+ \x1fbehind-only\x1forigin/b\x1f[behind 4]\x1f1699999999\x1fx\n";
+        let got = parse_branches(raw);
+        let summary: Vec<_> = got
+            .iter()
+            .map(|b| (b.name.as_str(), b.current, b.ahead, b.behind, b.gone))
+            .collect();
+        assert_eq!(
+            summary,
+            [
+                ("main", true, 0, 0, false),
+                ("feat/x", false, 2, 1, false),
+                ("old", false, 0, 0, true),
+                ("local-only", false, 0, 0, false),
+                ("behind-only", false, 0, 4, false),
+            ]
+        );
+        assert_eq!(got[0].upstream.as_deref(), Some("origin/main"));
+        assert_eq!(got[3].upstream, None);
+        assert_eq!(got[1].subject, "Work: in, progress");
+        assert_eq!(got[1].committed, 1_700_000_200);
+    }
+
+    #[test]
+    fn lists_real_branches_and_nothing_outside_a_repo() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        assert!(branches(r).unwrap().is_empty(), "not a repo");
+        let run = |args: &[&str]| {
+            let out = Command::new("git")
+                .args(["-c", "user.name=t", "-c", "user.email=t@t"])
+                .args(args)
+                .current_dir(r)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        run(&["init", "-q", "-b", "main"]);
+        fs::write(r.join("a"), "").unwrap();
+        run(&["add", "a"]);
+        run(&["commit", "-q", "-m", "first: commit"]);
+        run(&["branch", "side"]);
+        let got = branches(r).unwrap();
+        let names: Vec<_> = got.iter().map(|b| (b.name.as_str(), b.current)).collect();
+        assert_eq!(got.len(), 2);
+        assert!(names.contains(&("main", true)));
+        assert!(names.contains(&("side", false)));
+        assert_eq!(got[0].subject, "first: commit");
+        assert!(got[0].committed > 0);
+    }
 
     #[test]
     fn parses_branch_and_entries() {

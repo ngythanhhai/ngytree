@@ -22,6 +22,56 @@ export interface GitEntry {
   original: string | null;
 }
 
+/** A local branch, for the Git view's list. */
+export interface Branch {
+  name: string;
+  /** The branch HEAD is on. */
+  current: boolean;
+  upstream: string | null;
+  ahead: number;
+  behind: number;
+  /** It had an upstream, which is gone (deleted on the remote). */
+  gone: boolean;
+  /** When its latest commit was made, in seconds since the epoch. */
+  committed: number;
+  /** First line of its latest commit's message. */
+  subject: string;
+}
+
+export interface PullRequest {
+  number: number;
+  title: string;
+  author: string;
+  draft: boolean;
+  /** The branch the pull request is from. */
+  branch: string;
+  /** `APPROVED`, `CHANGES_REQUESTED` or `REVIEW_REQUIRED`; null when nobody was asked. */
+  review: string | null;
+  /** ISO 8601. */
+  updated_at: string;
+  url: string;
+}
+
+export interface IssueLabel {
+  name: string;
+  /** Hex without `#`. */
+  color: string;
+}
+
+export interface Issue {
+  number: number;
+  title: string;
+  author: string;
+  labels: IssueLabel[];
+  updated_at: string;
+  url: string;
+}
+
+export type UnavailableReason = "no_gh" | "not_signed_in" | "no_remote" | "failed";
+
+/** A GitHub list as the GitHub CLI could give it; `unavailable` says why not, for the view to explain. */
+export type Listing<T> = { state: "ready"; items: T[] } | { state: "unavailable"; reason: UnavailableReason; message: string };
+
 export interface GitStatus {
   is_repo: boolean;
   branch: string | null;

@@ -4,18 +4,20 @@ import {
   FilePlusIcon,
   FilesIcon,
   FolderPlusIcon,
+  GitBranchIcon,
   GitCompareIcon,
   RefreshCwIcon,
   SearchIcon,
 } from "lucide-react";
 import { useSelection } from "@/entities/file";
-import { refreshGit, useGitStatus, type GitEntry, type Repo } from "@/entities/repo";
+import { loadList, refreshGit, useGitStatus, type GitEntry, type Repo } from "@/entities/repo";
 import { cn, dirname } from "@/shared/lib";
 import { MenuLabel } from "@/shared/ui/menu-label";
 import { useSearchRequest } from "../model/search-request";
 import { useTree } from "../model/useTree";
 import { ChangesList } from "./ChangesList";
 import { FileTree, type EntryChanges } from "./FileTree";
+import { GitPanel } from "./GitPanel";
 import { SearchPanel } from "./SearchPanel";
 
 function IconButton({ label, onClick, children }: { label: string; onClick: () => void; children: React.ReactNode }) {
@@ -36,11 +38,12 @@ const VIEWS = {
   files: { label: "Files", icon: FilesIcon },
   changes: { label: "Changes", icon: GitCompareIcon },
   search: { label: "Search", icon: SearchIcon },
+  git: { label: "Git", icon: GitBranchIcon },
 } as const;
 
 /** The left sidebar for one repo: its folder tree, and the list of changed files. */
 export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; active: boolean; entryChanges: EntryChanges }) {
-  const [view, setView] = useState<"files" | "changes" | "search">("files");
+  const [view, setView] = useState<keyof typeof VIEWS>("files");
   const [searchFocus, setSearchFocus] = useState(0);
   // "Search in files" asked for by its shortcut: the repo on screen shows the search view.
   const searchRequest = useSearchRequest((s) => s.seq);
@@ -82,7 +85,7 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
     <div className={cn("min-h-0 flex-1 flex-col", active ? "flex" : "hidden")}>
       <div className="flex min-h-9 shrink-0 flex-wrap items-center justify-between gap-y-0.5 border-b py-1 pr-1.5 pl-2">
         <div role="tablist" className="flex items-center gap-0.5">
-          {(["files", "changes", "search"] as const).map((v) => (
+          {(["files", "changes", "search", "git"] as const).map((v) => (
             <button
               key={v}
               type="button"
@@ -122,6 +125,8 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
           onClick={() => {
             tree.refresh();
             void refreshGit(repo.path);
+            // The Git view's lists include GitHub: refreshing asks again, however recent the last answer.
+            if (view === "git" && status?.is_repo) for (const kind of ["branches", "pulls", "issues"] as const) void loadList(repo.path, kind, true);
           }}
         >
           <RefreshCwIcon className="size-3.5" />
@@ -133,6 +138,7 @@ export function FileExplorer({ repo, active, entryChanges }: { repo: Repo; activ
       )}
       {view === "changes" && <ChangesList repo={repo} status={status} />}
       {view === "search" && <SearchPanel repo={repo} focusKey={searchFocus} />}
+      {view === "git" && <GitPanel repo={repo} status={status} active={active} />}
     </div>
   );
 }
