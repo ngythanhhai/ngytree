@@ -49,6 +49,7 @@ pub fn run() {
             commands::create_entry,
             commands::rename_entry,
             commands::move_entry,
+            commands::copy_entry,
             commands::search_text,
             commands::list_files,
             commands::delete_entry,
