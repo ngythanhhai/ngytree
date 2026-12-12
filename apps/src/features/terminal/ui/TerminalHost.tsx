@@ -5,6 +5,7 @@ import { NewSessionMenu, panesOf, useSessions } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { Button } from "@/shared/ui/button";
 import { useFileDrop } from "../model/useFileDrop";
+import { LinkMenu } from "./LinkMenu";
 import { TerminalView, type Place } from "./TerminalView";
 
 /**
@@ -93,6 +94,7 @@ export function TerminalHost({ repo, visible }: { repo: Repo | null; visible: bo
           <div className="mx-auto h-full w-px bg-border transition-colors group-hover:bg-primary/60 group-focus-visible:bg-primary group-active:bg-primary" />
         </div>
       )}
+      <LinkMenu />
       {repo && !hasActive && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 text-muted-foreground">
           <TerminalSquareIcon className="size-8 text-dim" />

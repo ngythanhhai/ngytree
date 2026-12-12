@@ -1,9 +1,11 @@
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal } from "@xterm/xterm";
-import { openUrl } from "@/shared/api";
+import { errorMessage, logOnce } from "@/shared/api";
 import { codeFontOptions, paletteById, useAppearance, type Palette } from "@/shared/config";
 import { sessionResize, sessionWrite } from "../api/pty";
+import { useLinkMenu } from "../model/link-menu";
 import { useSessions } from "../model/store";
 
 /** One xterm instance per session. They live outside React so scrollback survives tab switches. */
@@ -34,6 +36,10 @@ export const terminalTheme = (palette: Palette) => ({
   cursor: "#66c2ee",
   cursorAccent: palette.background,
   selectionBackground: "#66c2ee40",
+  // The scrollbar is as thin and soft as the ones in the rest of the app (the foreground at 14%, 26%, 40%).
+  scrollbarSliderBackground: "#d9dce224",
+  scrollbarSliderHoverBackground: "#d9dce242",
+  scrollbarSliderActiveBackground: "#d9dce266",
   black: "#1c2027",
   red: "#f0707a",
   green: "#7fd18b",
@@ -85,17 +91,55 @@ export function keySequence(e: Pick<KeyboardEvent, "key" | "shiftKey" | "altKey"
   return e.shiftKey || e.altKey ? NEWLINE_SEQUENCE : null;
 }
 
+/**
+ * How far the wheel scrolls, as a multiple of xterm's own step: its default of 1
+ * feels slow next to the rest of the app.
+ */
+const SCROLL_SENSITIVITY = 2;
+
+/**
+ * A click on a link opens a menu (open in the browser, or copy) only with Cmd or Ctrl held,
+ * like in other terminals: a plain click selects text or focuses the terminal.
+ */
+export function openLinkMenu(
+  id: number,
+  e: Pick<MouseEvent, "metaKey" | "ctrlKey" | "clientX" | "clientY">,
+  uri: string,
+) {
+  if (!e.metaKey && !e.ctrlKey) return;
+  useLinkMenu.getState().show({ id, uri, x: e.clientX, y: e.clientY });
+}
+
+/**
+ * Opens `entry`'s terminal in `host`. The WebGL renderer draws it: xterm's default
+ * one builds a DOM element per cell, which scrolls and redraws slowly under the output
+ * of an agent. Where WebGL is missing, or its context is lost (a browser keeps only
+ * so many), the terminal goes back to the DOM renderer.
+ */
+export function mountTerminal(entry: TerminalEntry, host: HTMLElement) {
+  entry.term.open(host);
+  entry.host = host;
+  try {
+    const gl = new WebglAddon();
+    gl.onContextLoss(() => gl.dispose());
+    entry.term.loadAddon(gl);
+  } catch (e) {
+    logOnce("warn", `WebGL is not available for the terminal, using the slower renderer: ${errorMessage(e)}`);
+  }
+}
+
 export function createTerminal(id: number): TerminalEntry {
   const term = new Terminal({
     ...terminalFont(),
     cursorBlink: true,
     scrollback: 10000,
+    scrollSensitivity: SCROLL_SENSITIVITY,
     allowProposedApi: true,
     theme: terminalTheme(paletteById(useAppearance.getState().palette)),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);
-  term.loadAddon(new WebLinksAddon((_e, uri) => void openUrl(uri)));
+  term.loadAddon(new WebLinksAddon((e, uri) => openLinkMenu(id, e, uri)));
   term.onData((data) => void sessionWrite(id, data).catch(() => {}));
   term.attachCustomKeyEventHandler((e) => {
     const sequence = keySequence(e);

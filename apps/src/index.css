@@ -134,3 +134,13 @@
 .xterm-viewport {
   background-color: transparent !important;
 }
+/*
+ * xterm 6 draws its own scrollbar (its colours come from the theme). Shape it like the
+ * app's other scrollbars: a thin rounded thumb in a 10px track.
+ */
+.xterm .xterm-scrollable-element > .scrollbar > .slider {
+  border: 3px solid transparent;
+  border-radius: 999px;
+  background-clip: content-box;
+  box-sizing: border-box;
+}
