@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { ChevronRightIcon, PlusIcon, XIcon } from "lucide-react";
-import { AgentList, ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
+import { AgentList, BackgroundList, ChatTimeline, useChatHidden, useChats } from "@/entities/chat";
 import { closeSession, NewSessionMenu, sessionName, useSessions, type Session } from "@/entities/session";
 import type { Repo } from "@/entities/repo";
 import { cn } from "@/shared/lib";
@@ -97,6 +97,11 @@ function SessionRow({
       {hasChat && (
         <ErrorBoundary key={`agents:${chat.id}`} area="Session agents">
           <AgentList chat={chat} />
+        </ErrorBoundary>
+      )}
+      {hasChat && (
+        <ErrorBoundary key={`tasks:${chat.id}`} area="Session running commands">
+          <BackgroundList session={s.id} />
         </ErrorBoundary>
       )}
       {hasChat && (

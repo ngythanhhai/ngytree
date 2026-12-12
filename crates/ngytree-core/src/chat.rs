@@ -151,6 +151,21 @@ pub struct AgentSummary {
 pub struct ChatLink {
     pub session: u32,
     pub chat: ChatRef,
+    /// Commands the agent has running right now. Empty when there are none, or
+    /// when they could not be read: this never fails the link.
+    pub tasks: Vec<BackgroundTask>,
+}
+
+/// A command a Claude Code process is running, such as `python s.py` it started
+/// in the background.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackgroundTask {
+    pub pid: u32,
+    /// The command line as `ps` shows it, cut at `MAX_COMMAND_CHARS`.
+    pub command: String,
+    /// Seconds since the process started.
+    pub elapsed_secs: u64,
 }
 
 /// Claude Code's config folder: `$CLAUDE_CONFIG_DIR`, else `~/.claude`.
@@ -408,14 +423,18 @@ impl ClaudeStore {
         if shells.is_empty() {
             return Vec::new();
         }
-        let tree = process_tree();
+        let table = process_table();
         shells
             .iter()
             .filter_map(|&(session, pid)| {
-                descendants(&tree, pid)
+                descendants(&table, pid)
                     .into_iter()
-                    .find_map(|child| self.running_chat(child))
-                    .map(|chat| ChatLink { session, chat })
+                    .find_map(|child| self.running_chat(child).map(|chat| (child, chat)))
+                    .map(|(claude, chat)| ChatLink {
+                        session,
+                        chat,
+                        tasks: background_tasks(&table, claude),
+                    })
             })
             .collect()
     }
@@ -737,13 +756,26 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// `ps` output as `(pid, parent pid)` pairs. Empty where `ps` is unavailable.
-fn process_tree() -> Vec<(u32, u32)> {
+/// One row of `ps`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Proc {
+    pid: u32,
+    ppid: u32,
+    /// Seconds since it started.
+    elapsed: u64,
+    command: String,
+}
+
+/// `ps` output as one `Proc` per process. Empty where `ps` is unavailable.
+fn process_table() -> Vec<Proc> {
     if cfg!(windows) {
         return Vec::new();
     }
+    // `-ww`: without it `ps` cuts the command line at the terminal's width.
     let out = match std::process::Command::new("ps")
-        .args(["-A", "-o", "pid=", "-o", "ppid="])
+        .args([
+            "-A", "-ww", "-o", "pid=", "-o", "ppid=", "-o", "etime=", "-o", "command=",
+        ])
         .output()
     {
         Ok(out) => out,
@@ -752,29 +784,158 @@ fn process_tree() -> Vec<(u32, u32)> {
             return Vec::new();
         }
     };
-    String::from_utf8_lossy(&out.stdout)
-        .lines()
+    parse_ps(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Reads `pid ppid etime command` lines. A line that does not fit is skipped:
+/// a process can exit between `ps` listing it and printing it.
+fn parse_ps(text: &str) -> Vec<Proc> {
+    text.lines()
         .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            Some((parts.next()?.parse().ok()?, parts.next()?.parse().ok()?))
+            let mut rest = line.trim_start();
+            let mut field = || {
+                let end = rest.find(char::is_whitespace)?;
+                let (head, tail) = rest.split_at(end);
+                rest = tail.trim_start();
+                Some(head)
+            };
+            let pid = field()?.parse().ok()?;
+            let ppid = field()?.parse().ok()?;
+            let elapsed = parse_etime(field()?)?;
+            Some(Proc {
+                pid,
+                ppid,
+                elapsed,
+                command: rest.trim_end().to_string(),
+            })
         })
         .collect()
 }
 
-/// Every process below `root`, nearest first.
-fn descendants(tree: &[(u32, u32)], root: u32) -> Vec<u32> {
-    let mut children: HashMap<u32, Vec<u32>> = HashMap::new();
-    for &(pid, ppid) in tree {
-        children.entry(ppid).or_default().push(pid);
+/// `ps` elapsed time, `[[dd-]hh:]mm:ss`, in seconds.
+fn parse_etime(text: &str) -> Option<u64> {
+    let (days, clock) = match text.split_once('-') {
+        Some((d, c)) => (d.parse::<u64>().ok()?, c),
+        None => (0, text),
+    };
+    let mut secs = 0u64;
+    let mut parts = 0;
+    for part in clock.split(':') {
+        secs = secs
+            .checked_mul(60)?
+            .checked_add(part.parse::<u64>().ok()?)?;
+        parts += 1;
     }
+    if !(2..=3).contains(&parts) {
+        return None;
+    }
+    days.checked_mul(86_400)?.checked_add(secs)
+}
+
+fn children_of(table: &[Proc]) -> HashMap<u32, Vec<&Proc>> {
+    let mut children: HashMap<u32, Vec<&Proc>> = HashMap::new();
+    for p in table {
+        children.entry(p.ppid).or_default().push(p);
+    }
+    children
+}
+
+/// Processes a Claude Code process started this long after it did count as commands
+/// it ran. Its own helpers (MCP servers, plugins) start with it and keep running.
+const STARTUP_GRACE_SECS: u64 = 10;
+/// Longest command line kept, in characters.
+const MAX_COMMAND_CHARS: usize = 300;
+/// Most commands reported per session.
+const MAX_TASKS: usize = 20;
+
+/// Programs Claude Code starts for itself, not for the user's work: it keeps the
+/// Mac awake with `caffeinate` while it runs.
+const OWN_HELPERS: [&str; 1] = ["caffeinate"];
+
+fn program_name(command: &str) -> &str {
+    let program = command.split_whitespace().next().unwrap_or("");
+    program
+        .rsplit('/')
+        .next()
+        .unwrap_or("")
+        .trim_start_matches('-')
+}
+
+/// Whether `command` runs a shell, such as the `zsh -c ...` Claude Code wraps
+/// each command in. Its command line says nothing about what it runs.
+fn is_shell(command: &str) -> bool {
+    matches!(
+        program_name(command),
+        "sh" | "bash" | "zsh" | "dash" | "fish" | "ksh"
+    )
+}
+
+/// The commands the Claude Code process `claude` is running: below each
+/// shell it started, the first process that is not a shell. Oldest first.
+///
+/// Reading `ps` is the only thing this relies on, so it does not break when
+/// Claude Code changes its files. When a shell has nothing below it, what it runs
+/// cannot be read: that is logged and nothing is listed for it.
+fn background_tasks(table: &[Proc], claude: u32) -> Vec<BackgroundTask> {
+    let Some(me) = table.iter().find(|p| p.pid == claude) else {
+        return Vec::new();
+    };
+    let children = children_of(table);
+    let mut tasks = Vec::new();
+    let mut unreadable = false;
+    let mut seen = HashSet::from([claude]);
+    let mut stack: Vec<&Proc> = children
+        .get(&claude)
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .copied()
+        // Started after Claude Code settled in.
+        .filter(|p| p.elapsed.saturating_add(STARTUP_GRACE_SECS) < me.elapsed)
+        .collect();
+    while let Some(p) = stack.pop() {
+        if !seen.insert(p.pid) || p.command.ends_with("<defunct>") {
+            continue;
+        }
+        if !is_shell(&p.command) {
+            if OWN_HELPERS.contains(&program_name(&p.command)) {
+                continue;
+            }
+            tasks.push(BackgroundTask {
+                pid: p.pid,
+                command: p.command.chars().take(MAX_COMMAND_CHARS).collect(),
+                elapsed_secs: p.elapsed,
+            });
+            continue;
+        }
+        let below = children.get(&p.pid).map(Vec::as_slice).unwrap_or_default();
+        if below.is_empty() {
+            unreadable = true;
+        }
+        stack.extend(below.iter().copied());
+    }
+    if unreadable {
+        warn_once(
+            "A background process is running under Claude Code, but what it runs could not be read."
+                .into(),
+        );
+    }
+    tasks.sort_by(|a, b| b.elapsed_secs.cmp(&a.elapsed_secs).then(a.pid.cmp(&b.pid)));
+    tasks.truncate(MAX_TASKS);
+    tasks
+}
+
+/// Every process below `root`, nearest first.
+fn descendants(table: &[Proc], root: u32) -> Vec<u32> {
+    let children = children_of(table);
     let mut seen = HashSet::from([root]);
     let mut found = Vec::new();
     let mut queue = VecDeque::from([root]);
     while let Some(pid) = queue.pop_front() {
-        for &child in children.get(&pid).map(Vec::as_slice).unwrap_or_default() {
-            if seen.insert(child) {
-                found.push(child);
-                queue.push_back(child);
+        for child in children.get(&pid).map(Vec::as_slice).unwrap_or_default() {
+            if seen.insert(child.pid) {
+                found.push(child.pid);
+                queue.push_back(child.pid);
             }
         }
     }
@@ -1569,9 +1730,127 @@ mod tests {
 
     #[test]
     fn finds_descendants_nearest_first() {
-        let tree = [(10, 1), (11, 10), (12, 11), (13, 10), (20, 1), (10, 12)];
-        assert_eq!(descendants(&tree, 10), vec![11, 13, 12]);
-        assert!(descendants(&tree, 99).is_empty());
+        let table = [(10, 1), (11, 10), (12, 11), (13, 10), (20, 1), (10, 12)]
+            .map(|(pid, ppid)| proc(pid, ppid, 100, "x"));
+        assert_eq!(descendants(&table, 10), vec![11, 13, 12]);
+        assert!(descendants(&table, 99).is_empty());
+    }
+
+    fn proc(pid: u32, ppid: u32, elapsed: u64, command: &str) -> Proc {
+        Proc {
+            pid,
+            ppid,
+            elapsed,
+            command: command.into(),
+        }
+    }
+
+    #[test]
+    fn reads_ps_rows() {
+        let table = parse_ps(
+            "  89041 89027       01:09 claude\n\
+             89663 89041       00:03 /bin/zsh -c eval 'a  b'\n\
+             1 0 3-04:05:06 /sbin/launchd\n\
+             garbage\n\
+             12 1 xx:yy broken\n\
+             13 1 00:05\n",
+        );
+        assert_eq!(
+            table,
+            vec![
+                proc(89041, 89027, 69, "claude"),
+                proc(89663, 89041, 3, "/bin/zsh -c eval 'a  b'"),
+                proc(1, 0, 3 * 86_400 + 4 * 3600 + 5 * 60 + 6, "/sbin/launchd"),
+            ]
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reads_the_real_process_table() {
+        let me = std::process::id();
+        let table = process_table();
+        let mine = table
+            .iter()
+            .find(|p| p.pid == me)
+            .expect("this process is listed");
+        assert!(!mine.command.is_empty());
+        assert!(mine.ppid > 0);
+    }
+
+    #[test]
+    fn reads_elapsed_times() {
+        assert_eq!(parse_etime("00:07"), Some(7));
+        assert_eq!(parse_etime("12:07"), Some(727));
+        assert_eq!(parse_etime("01:02:03"), Some(3723));
+        assert_eq!(parse_etime("2-00:00:01"), Some(172_801));
+        assert_eq!(parse_etime("7"), None);
+        assert_eq!(parse_etime("a:b"), None);
+        assert_eq!(parse_etime(""), None);
+    }
+
+    #[test]
+    fn spots_shells() {
+        assert!(is_shell("/bin/zsh -c source x"));
+        assert!(is_shell("-zsh"));
+        assert!(is_shell("bash"));
+        assert!(!is_shell("/usr/bin/python3 s.py"));
+        assert!(!is_shell("zshell"));
+        assert!(!is_shell(""));
+    }
+
+    #[test]
+    fn lists_commands_run_below_a_shell() {
+        let table = [
+            proc(100, 1, 600, "claude"),
+            // Helpers that started with Claude Code.
+            proc(101, 100, 598, "bun run start"),
+            proc(102, 101, 598, "bun server.ts"),
+            // Two commands: one through a shell, one started by the shell it started.
+            proc(
+                110,
+                100,
+                90,
+                "/bin/zsh -c source snap && eval 'python s.py'",
+            ),
+            proc(111, 110, 90, "/usr/bin/python3 s.py"),
+            proc(112, 111, 80, "ffmpeg -i a b"),
+            // Claude Code keeping the Mac awake.
+            proc(105, 100, 400, "caffeinate -i -t 300"),
+            proc(120, 100, 30, "/bin/zsh -c eval 'sleep 5'"),
+            proc(121, 120, 30, "/bin/zsh -c eval 'sleep 5'"),
+            proc(122, 121, 30, "sleep 5"),
+            // Not under Claude Code.
+            proc(200, 1, 5, "other"),
+        ];
+        let tasks = background_tasks(&table, 100);
+        let seen: Vec<_> = tasks.iter().map(|t| (t.pid, t.elapsed_secs)).collect();
+        assert_eq!(seen, vec![(111, 90), (122, 30)]);
+        assert_eq!(tasks[0].command, "/usr/bin/python3 s.py");
+    }
+
+    #[test]
+    fn lists_nothing_it_cannot_read() {
+        // A shell with nothing below it: what it runs is unknown, so it is left out.
+        let table = [
+            proc(100, 1, 600, "claude"),
+            proc(110, 100, 30, "/bin/zsh -c eval 'while true; do :; done'"),
+        ];
+        assert!(background_tasks(&table, 100).is_empty());
+        // The process is gone, or `ps` listed nothing.
+        assert!(background_tasks(&table, 999).is_empty());
+        assert!(background_tasks(&[], 100).is_empty());
+    }
+
+    #[test]
+    fn keeps_command_lines_short_and_the_list_bounded() {
+        let mut table = vec![proc(100, 1, 600, "claude")];
+        for i in 0..30 {
+            table.push(proc(200 + i, 100, 20, &"é".repeat(1000)));
+        }
+        let tasks = background_tasks(&table, 100);
+        assert_eq!(tasks.len(), MAX_TASKS);
+        assert_eq!(tasks[0].command.chars().count(), MAX_COMMAND_CHARS);
     }
 
     #[test]

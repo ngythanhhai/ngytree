@@ -32,7 +32,7 @@ beforeEach(() => {
   readAgent.mockReset();
   agents.mockReset();
   logs.length = 0;
-  useChats.setState({ links: {}, transcripts: {}, agents: {} });
+  useChats.setState({ links: {}, tasks: {}, transcripts: {}, agents: {} });
 });
 
 describe("refreshTranscript", () => {
@@ -97,6 +97,41 @@ describe("applyLinks", () => {
     expect(useChats.getState().links).toBe(first);
     applyLinks([]);
     expect(useChats.getState().links).toEqual({});
+  });
+});
+
+describe("applyLinks tasks", () => {
+  const task = { pid: 7, command: "/usr/bin/python3 s.py", elapsedSecs: 90 };
+
+  it("lists a session's commands and keeps when each began across polls", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(1_000_000);
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    const first = useChats.getState().tasks;
+    expect(first[1]).toEqual([{ pid: 7, command: task.command, startedAt: 1_000_000 - 90_000 }]);
+
+    vi.setSystemTime(1_003_000);
+    applyLinks([{ session: 1, chat, tasks: [{ ...task, elapsedSecs: 93 }] }]);
+    expect(useChats.getState().tasks).toBe(first);
+    vi.useRealTimers();
+  });
+
+  it("drops them when the command ends, the link has none, or the backend sends no list", () => {
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    applyLinks([{ session: 1, chat, tasks: [] }]);
+    expect(useChats.getState().tasks).toEqual({});
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    applyLinks([{ session: 1, chat }]);
+    expect(useChats.getState().tasks).toEqual({});
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    applyLinks([]);
+    expect(useChats.getState().tasks).toEqual({});
+  });
+
+  it("treats the same pid running another command as a new one", () => {
+    applyLinks([{ session: 1, chat, tasks: [task] }]);
+    applyLinks([{ session: 1, chat, tasks: [{ ...task, command: "sleep 1", elapsedSecs: 0 }] }]);
+    expect(useChats.getState().tasks[1]?.[0].command).toBe("sleep 1");
   });
 });
 
