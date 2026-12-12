@@ -46,11 +46,16 @@ function TaskRow({ task, now }: { task: RunningTask | FinishedTask; now: number 
       )}
       <span
         aria-label={ended ? `Finished after ${took}` : `Running for ${took}`}
-        className="shrink-0 text-[0.6875rem] text-dim tabular-nums"
+        className="min-w-12 shrink-0 text-right text-[0.6875rem] text-dim tabular-nums"
       >
         {took}
       </span>
-      {path && <CopyButton text={path} label="Copy path" className="size-5 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />}
+      {/* Every row keeps this slot, so the times line up whether or not there is a path to copy. */}
+      {path ? (
+        <CopyButton text={path} label="Copy path" className="size-5 shrink-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100" />
+      ) : (
+        <span aria-hidden className="size-5 shrink-0" />
+      )}
     </li>
   );
 }
