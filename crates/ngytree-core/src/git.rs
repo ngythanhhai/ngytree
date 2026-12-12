@@ -294,8 +294,6 @@ pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
     st
 }
 
-/// Checks paths from the UI: relative to the opened folder, inside it, and
-/// at least one. They are passed to git as literal pathspecs.
 /// Which of `names`, entries of the folder `dir`, git ignores (a tracked file is
 /// never ignored; everything inside an ignored folder is). Empty outside a repo, or
 /// when git cannot say: an entry that is not marked is just shown as usual.
@@ -346,6 +344,8 @@ pub fn ignored_among(dir: &Path, names: &[String]) -> HashSet<String> {
     }
 }
 
+/// Checks paths from the UI: relative to the opened folder, inside it, and
+/// at least one. They are passed to git as literal pathspecs.
 fn checked_paths(paths: &[String]) -> Result<Vec<&str>> {
     if paths.is_empty() {
         return Err(NgyError::InvalidInput("No files given".into()));

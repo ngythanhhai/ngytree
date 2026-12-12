@@ -3,7 +3,7 @@ export interface DirEntry {
   path: string;
   is_dir: boolean;
   is_symlink: boolean;
-  /** Git ignores it (a tracked file never is, and what is inside an ignored folder is). */
+  /** Git ignores it (a tracked file never is, and what is inside an ignored folder is). False for system files, which are not asked about. */
   ignored: boolean;
   /** Metadata the system keeps in the folder (`.DS_Store`, `Thumbs.db`). */
   system: boolean;

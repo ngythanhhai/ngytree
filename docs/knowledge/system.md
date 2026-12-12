@@ -143,7 +143,7 @@ Every filesystem and git command takes the repo `root` and refuses paths that re
 | Command | Args | Returns |
 |---|---|---|
 | `list_encodings` | none | `{ name, label }[]` |
-| `list_dir` | `root, dir` | `{ name, path, is_dir, is_symlink, ignored, system }[]`, folders first, `.git` hidden. `ignored`: git ignores the entry (`git check-ignore`; a tracked file never is, and what is inside an ignored folder is); false outside a repo or when git cannot say. `system`: an OS metadata file (`.DS_Store`, `._*`, `Thumbs.db`, `desktop.ini`, ...) |
+| `list_dir` | `root, dir` | `{ name, path, is_dir, is_symlink, ignored, system }[]`, folders first, `.git` hidden. `ignored` (false for system files, which are not asked about): git ignores the entry (`git check-ignore`; a tracked file never is, and what is inside an ignored folder is); false outside a repo or when git cannot say. `system`: an OS metadata file (`.DS_Store`, `._*`, `Thumbs.db`, `desktop.ini`, ...) |
 | `read_file` | `root, path, encoding?` | `FileContent`: `text` (with `size` and `modified`), `binary` or `too_large` |
 | `file_stamp` | `root, path` | `{ size, modified }` (`modified` in ms since the epoch), or `null` when the file is gone |
 | `write_file` | `root, path, text, encoding, bom, expected?` | the new `{ size, modified }`. Fails instead of replacing unmappable characters. With `expected`, fails with `conflict` when the file no longer has that stamp |

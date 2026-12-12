@@ -19,6 +19,7 @@ pub struct DirEntryInfo {
     pub is_dir: bool,
     pub is_symlink: bool,
     /// Git ignores it (a tracked file never is, and what is inside an ignored folder is).
+    /// Not asked for system files, which are faded anyway: false for them.
     pub ignored: bool,
     /// Metadata the system keeps in the folder (`.DS_Store`, `Thumbs.db`), not the user's.
     pub system: bool,
