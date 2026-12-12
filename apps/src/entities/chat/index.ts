@@ -4,3 +4,4 @@ export type { TranscriptState } from "./model/store";
 export { chatList } from "./api/chat";
 export { ChatTimeline } from "./ui/ChatTimeline";
 export { AgentList } from "./ui/AgentList";
+export { BackgroundList } from "./ui/BackgroundList";

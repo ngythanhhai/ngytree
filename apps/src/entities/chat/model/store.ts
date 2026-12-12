@@ -12,16 +12,25 @@ export type TranscriptState =
   /** Could not be read or understood: the conversation is not shown. The log says why. */
   | { status: "hidden" };
 
+/** A command running under a session's chat. `startedAt` is when it began, in milliseconds since the Unix epoch. */
+export interface RunningTask {
+  pid: number;
+  command: string;
+  startedAt: number;
+}
+
 interface ChatState {
   /** The conversation running in each terminal session, by session id. */
   links: Record<number, ChatRef | undefined>;
+  /** The commands each session's chat is running, by session id. A session with none has no entry. */
+  tasks: Record<number, RunningTask[] | undefined>;
   /** Transcripts by `transcriptKey`: a chat's own, or one of its subagents'. */
   transcripts: Record<string, TranscriptState | undefined>;
   /** The subagents of each chat, by `chatKey`. */
   agents: Record<string, AgentSummary[] | undefined>;
 }
 
-export const useChats = create<ChatState>(() => ({ links: {}, transcripts: {}, agents: {} }));
+export const useChats = create<ChatState>(() => ({ links: {}, tasks: {}, transcripts: {}, agents: {} }));
 
 export const chatKey = (chat: ChatRef) => `${chat.provider}:${chat.id}`;
 /** A chat's transcript, or with `agent` the transcript of one of its subagents. */
@@ -41,10 +50,36 @@ function sameLinks(a: ChatState["links"], b: ChatState["links"]): boolean {
   });
 }
 
+function sameTasks(a: ChatState["tasks"], b: ChatState["tasks"]): boolean {
+  const keys = Object.keys(a);
+  if (keys.length !== Object.keys(b).length) return false;
+  return keys.every((k) => {
+    const x = a[Number(k)];
+    const y = b[Number(k)];
+    return !!x && !!y && x.length === y.length && x.every((t, i) => t.pid === y[i].pid && t.command === y[i].command);
+  });
+}
+
 export function applyLinks(list: ChatLink[]) {
   const next: ChatState["links"] = {};
-  for (const l of list) next[l.session] = l.chat;
-  if (!sameLinks(useChats.getState().links, next)) useChats.setState({ links: next });
+  const tasks: ChatState["tasks"] = {};
+  const before = useChats.getState();
+  const now = Date.now();
+  for (const l of list) {
+    next[l.session] = l.chat;
+    if (!l.tasks?.length) continue;
+    // A command seen before keeps its start, so the list does not change on every poll.
+    tasks[l.session] = l.tasks.map(
+      (t) =>
+        before.tasks[l.session]?.find((p) => p.pid === t.pid && p.command === t.command) ?? {
+          pid: t.pid,
+          command: t.command,
+          startedAt: now - t.elapsedSecs * 1000,
+        },
+    );
+  }
+  if (!sameLinks(before.links, next)) useChats.setState({ links: next });
+  if (!sameTasks(before.tasks, tasks)) useChats.setState({ tasks });
 }
 
 const inflight = new Set<string>();

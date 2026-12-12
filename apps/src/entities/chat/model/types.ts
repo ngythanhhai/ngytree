@@ -70,4 +70,15 @@ export interface AgentSummary {
 export interface ChatLink {
   session: number;
   chat: ChatRef;
+  /** Commands the agent has running. Absent from an older backend. */
+  tasks?: BackgroundTask[];
+}
+
+/** A command a chat's agent is running, such as `python s.py` started in the background. */
+export interface BackgroundTask {
+  pid: number;
+  /** The command line as `ps` shows it. */
+  command: string;
+  /** Seconds since it started, when the backend looked. */
+  elapsedSecs: number;
 }
