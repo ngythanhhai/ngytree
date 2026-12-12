@@ -18,6 +18,29 @@ pub struct DirEntryInfo {
     pub path: String,
     pub is_dir: bool,
     pub is_symlink: bool,
+    /// Git ignores it (a tracked file never is, and what is inside an ignored folder is).
+    /// Not asked for system files, which are faded anyway: false for them.
+    pub ignored: bool,
+    /// Metadata the system keeps in the folder (`.DS_Store`, `Thumbs.db`), not the user's.
+    pub system: bool,
+}
+
+/// Names of files the operating system writes into folders on its own.
+const SYSTEM_FILES: [&str; 9] = [
+    ".DS_Store",
+    ".AppleDouble",
+    ".Spotlight-V100",
+    ".Trashes",
+    ".fseventsd",
+    ".TemporaryItems",
+    "Thumbs.db",
+    "desktop.ini",
+    "$RECYCLE.BIN",
+];
+
+fn is_system_file(name: &str) -> bool {
+    // `._name` is the AppleDouble companion macOS leaves on volumes that lack extended attributes.
+    name.starts_with("._") || SYSTEM_FILES.iter().any(|s| s.eq_ignore_ascii_case(name))
 }
 
 /// Size and modification time of a file. Two equal stamps mean the file is
@@ -85,12 +108,25 @@ pub fn list_dir(root: &Path, dir: &Path) -> Result<Vec<DirEntryInfo>> {
         } else {
             file_type.is_dir()
         };
+        let system = is_system_file(&name);
         entries.push(DirEntryInfo {
             path: dir.join(&name).to_string_lossy().into_owned(),
             name,
             is_dir,
             is_symlink,
+            ignored: false,
+            system,
         });
+    }
+    // One git call for the whole folder. System files are dimmed anyway, so they are not asked about.
+    let asked: Vec<String> = entries
+        .iter()
+        .filter(|e| !e.system)
+        .map(|e| e.name.clone())
+        .collect();
+    let ignored = crate::git::ignored_among(&resolved, &asked);
+    for entry in &mut entries {
+        entry.ignored = ignored.contains(&entry.name);
     }
     entries.sort_by(|a, b| {
         b.is_dir
@@ -555,6 +591,74 @@ mod tests {
             .map(|e| e.name)
             .collect();
         assert_eq!(names, ["Assets", "src", "A.txt", "b.txt"]);
+    }
+
+    fn flags(entries: &[DirEntryInfo]) -> Vec<(&str, bool, bool)> {
+        entries
+            .iter()
+            .map(|e| (e.name.as_str(), e.ignored, e.system))
+            .collect()
+    }
+
+    #[test]
+    fn marks_system_files_even_outside_a_repo() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        fs::write(r.join(".DS_Store"), "").unwrap();
+        fs::write(r.join("._notes.txt"), "").unwrap();
+        fs::write(r.join("Thumbs.db"), "").unwrap();
+        fs::write(r.join("notes.txt"), "").unwrap();
+        let got = list_dir(r, r).unwrap();
+        assert_eq!(
+            flags(&got),
+            [
+                ("._notes.txt", false, true),
+                (".DS_Store", false, true),
+                ("notes.txt", false, false),
+                ("Thumbs.db", false, true),
+            ]
+        );
+    }
+
+    #[test]
+    fn marks_what_git_ignores_and_what_is_inside() {
+        let d = tempdir().unwrap();
+        let r = d.path();
+        let git = |args: &[&str]| {
+            let out = std::process::Command::new("git")
+                .args(args)
+                .current_dir(r)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        fs::write(r.join(".gitignore"), "*.log\nbuild/\n\\[x].tmp\n:odd.tmp\n").unwrap();
+        fs::write(r.join("a.log"), "").unwrap();
+        fs::write(r.join("kept.log"), "").unwrap();
+        fs::write(r.join("a.txt"), "").unwrap();
+        fs::write(r.join("[x].tmp"), "").unwrap();
+        fs::write(r.join(":odd.tmp"), "").unwrap();
+        fs::create_dir_all(r.join("build/out")).unwrap();
+        fs::write(r.join("build/out/app.js"), "").unwrap();
+        // A tracked file that matches a pattern is not ignored.
+        git(&["add", "-f", "kept.log"]);
+
+        let top = list_dir(r, r).unwrap();
+        assert_eq!(
+            flags(&top),
+            [
+                ("build", true, false),
+                (".gitignore", false, false),
+                (":odd.tmp", true, false),
+                ("[x].tmp", true, false),
+                ("a.log", true, false),
+                ("a.txt", false, false),
+                ("kept.log", false, false),
+            ]
+        );
+        let inside = list_dir(r, &r.join("build/out")).unwrap();
+        assert_eq!(flags(&inside), [("app.js", true, false)]);
     }
 
     #[test]
