@@ -5,6 +5,7 @@ use crate::encoding::{self, FileContent};
 use crate::fs as ngyfs;
 use ngytree_shared::{NgyError, Result};
 use serde::Serialize;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::{Arc, Mutex};
@@ -295,6 +296,56 @@ pub fn parse_status(stdout: &str, prefix: &str) -> GitStatus {
 
 /// Checks paths from the UI: relative to the opened folder, inside it, and
 /// at least one. They are passed to git as literal pathspecs.
+/// Which of `names`, entries of the folder `dir`, git ignores (a tracked file is
+/// never ignored; everything inside an ignored folder is). Empty outside a repo, or
+/// when git cannot say: an entry that is not marked is just shown as usual.
+pub fn ignored_among(dir: &Path, names: &[String]) -> HashSet<String> {
+    if names.is_empty() {
+        return HashSet::new();
+    }
+    let Ok(mut command) = git_command(dir, &["check-ignore", "-z", "--stdin"]) else {
+        return HashSet::new();
+    };
+    let Ok(mut child) = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return HashSet::new();
+    };
+    // A thread feeds stdin, so a long list cannot fill the pipes both ways and stall.
+    let mut input = Vec::new();
+    for name in names {
+        // check-ignore reads a leading `:` as pathspec magic and has no literal mode; `./` rules that out.
+        input.extend_from_slice(b"./");
+        input.extend_from_slice(name.as_bytes());
+        input.push(0);
+    }
+    let writer = child.stdin.take().map(|mut stdin| {
+        thread::spawn(move || {
+            use std::io::Write;
+            let _ = stdin.write_all(&input);
+        })
+    });
+    let out = child.wait_with_output();
+    if let Some(writer) = writer {
+        let _ = writer.join();
+    }
+    // Exit 1 means none are ignored and 128 that this is no repo: both leave stdout empty.
+    match out {
+        Ok(out) => out
+            .stdout
+            .split(|b| *b == 0)
+            .filter(|name| !name.is_empty())
+            .map(|name| {
+                String::from_utf8_lossy(name.strip_prefix(b"./").unwrap_or(name)).into_owned()
+            })
+            .collect(),
+        Err(_) => HashSet::new(),
+    }
+}
+
 fn checked_paths(paths: &[String]) -> Result<Vec<&str>> {
     if paths.is_empty() {
         return Err(NgyError::InvalidInput("No files given".into()));

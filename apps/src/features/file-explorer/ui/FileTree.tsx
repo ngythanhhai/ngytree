@@ -32,6 +32,8 @@ interface RowProps {
   name: string;
   path: string;
   isDir: boolean;
+  /** Git ignores it, or the system keeps it there: shown faded. */
+  faded: boolean;
   depth: number;
   open: boolean;
   selected: boolean;
@@ -47,6 +49,7 @@ const TreeRow = memo(function TreeRow({
   name,
   path,
   isDir,
+  faded,
   depth,
   open,
   selected,
@@ -73,6 +76,7 @@ const TreeRow = memo(function TreeRow({
           selected ? "bg-accent text-foreground" : "hover:bg-accent/50",
           dropTarget && "bg-primary/15 ring-1 ring-primary/50 ring-inset",
           change?.kind === "deleted" && "line-through",
+          faded && "opacity-50",
         )}
         style={{ paddingLeft: 6 + depth * 12 }}
       >
@@ -217,6 +221,7 @@ export function FileTree({
         name={entry.name}
         path={entry.path}
         isDir={entry.is_dir}
+        faded={entry.ignored || entry.system}
         depth={depth}
         open={tree.expanded.has(entry.path)}
         selected={entry.path === selectedPath}
