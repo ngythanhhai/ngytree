@@ -61,3 +61,7 @@ File `.dmg` build ngay trên máy của bạn thường mở được mà không
 ```
 
 Chạy typecheck, build và test của frontend, rồi Rust fmt, clippy và test.
+
+## Giấy phép
+
+NgyTree là source-available theo [Functional Source License 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT). Bạn được đọc, chạy, sửa và chia sẻ cho mọi mục đích, trừ Competing Use: đem nó, hoặc thứ gần giống nó, bán thành sản phẩm hay dịch vụ thương mại. Mỗi phiên bản tự chuyển thành MIT thuần sau hai năm kể từ ngày phát hành.

@@ -5,6 +5,9 @@ members = ["apps/src-tauri", "crates/*"]
 [workspace.package]
 version = "1.0.0"
 edition = "2024"
+license = "FSL-1.1-MIT"
+# Never publish these crates to crates.io: the source is for reading, not for republishing.
+publish = false
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration
 # Profiles only take effect at the workspace root, so they live here and not in apps/src-tauri.

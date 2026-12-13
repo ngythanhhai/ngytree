@@ -61,3 +61,7 @@ A `.dmg` built on your own machine usually opens without this step.
 ```
 
 Runs the frontend typecheck, build and tests, then Rust format, clippy and tests.
+
+## License
+
+NgyTree is source-available under the [Functional Source License, 1.1, MIT Future License](LICENSE) (FSL-1.1-MIT). You may read, run, modify and share it for any purpose except a Competing Use: offering it, or something substantially similar, as a commercial product or service. Each version becomes plain MIT two years after its release.
