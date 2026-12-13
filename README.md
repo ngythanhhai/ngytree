@@ -65,7 +65,7 @@ export APPLE_PASSWORD="<app-specific password>"
 export APPLE_TEAM_ID="<TEAM_ID>"
 ```
 
-The script stops early if the signing identity is set without the other three. An App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`) can replace the last three. Tauri then signs the app with the hardened runtime, notarizes it with Apple and staples the ticket to the `.app`. The `.dmg` that holds it is signed but not notarized itself. Check the result on the app:
+The script stops early if the signing identity is set without the other three. An App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`) can replace the last three. Tauri then signs the app with the hardened runtime, notarizes it with Apple and staples the ticket to the `.app`. The `.dmg` that holds it is signed; whether Tauri also notarizes the `.dmg` itself has not been confirmed. Check the result on the app, and run the last command on the `.dmg` too once you have built a real release:
 
 ```sh
 codesign --verify --deep --strict --verbose=2 \

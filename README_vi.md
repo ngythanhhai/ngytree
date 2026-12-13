@@ -65,7 +65,7 @@ export APPLE_PASSWORD="<app-specific password>"
 export APPLE_TEAM_ID="<TEAM_ID>"
 ```
 
-Script dừng sớm nếu có signing identity mà thiếu một trong ba biến còn lại. Có thể thay ba biến đó bằng App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`). Sau đó Tauri ký app với hardened runtime, gửi Apple notarize và gắn ticket vào `.app`. File `.dmg` chứa nó được ký nhưng không tự được notarize. Kiểm tra kết quả trên app:
+Script dừng sớm nếu có signing identity mà thiếu một trong ba biến còn lại. Có thể thay ba biến đó bằng App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`). Sau đó Tauri ký app với hardened runtime, gửi Apple notarize và gắn ticket vào `.app`. File `.dmg` chứa nó được ký; Tauri có notarize luôn `.dmg` hay không thì chưa được xác nhận. Kiểm tra kết quả trên app, và chạy lệnh cuối trên cả `.dmg` khi bạn đã build một bản phát hành thật:
 
 ```sh
 codesign --verify --deep --strict --verbose=2 \
