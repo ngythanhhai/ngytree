@@ -46,7 +46,7 @@ Open the `.dmg` and drag `NgyTree.app` into the `Applications` folder. The insta
 /Applications/NgyTree.app
 ```
 
-A `.dmg` from a release is signed and notarized, so it opens without a warning. A `.dmg` you build yourself is not signed unless you set the variables below. If macOS refuses to open an unsigned one that you copied from another machine or downloaded, clear the quarantine flag once:
+The app inside a release `.dmg` is signed and notarized, so it opens without a warning. An app you build yourself is not signed unless you set the variables below. If macOS refuses to open an unsigned one that you copied from another machine or downloaded, clear the quarantine flag once:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/NgyTree.app
@@ -65,7 +65,7 @@ export APPLE_PASSWORD="<app-specific password>"
 export APPLE_TEAM_ID="<TEAM_ID>"
 ```
 
-The script stops early if the signing identity is set without the other three. Tauri then signs the app with the hardened runtime, notarizes it with Apple and staples the ticket. Check the result:
+The script stops early if the signing identity is set without the other three. An App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`) can replace the last three. Tauri then signs the app with the hardened runtime, notarizes it with Apple and staples the ticket to the `.app`. The `.dmg` that holds it is signed but not notarized itself. Check the result on the app:
 
 ```sh
 codesign --verify --deep --strict --verbose=2 \
@@ -73,7 +73,7 @@ codesign --verify --deep --strict --verbose=2 \
 spctl --assess --type execute --verbose \
   target/universal-apple-darwin/release/bundle/macos/NgyTree.app
 xcrun stapler validate \
-  target/universal-apple-darwin/release/bundle/dmg/NgyTree_<version>_universal.dmg
+  target/universal-apple-darwin/release/bundle/macos/NgyTree.app
 ```
 
 ## Check before pushing
