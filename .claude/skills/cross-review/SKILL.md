@@ -23,10 +23,21 @@ git fetch origin
 3. Run the reviewer in read-only mode. Example with agy:
 
 ```bash
-agy --mode plan -p "$(cat "$TMPDIR/review-prompt.txt")"
+agy --mode plan --sandbox \
+  --settings '{"permissions":{"allow":[
+    "command(git log)",
+    "command(git diff)",
+    "command(git show)",
+    "command(cat)",
+    "command(rg)",
+    "command(ls)"
+  ]}}' \
+  -p "$(cat "$TMPDIR/review-prompt.txt")"
 ```
 
-   For Codex, replace `agy --mode plan -p` with `codex exec --sandbox read-only`. For Claude, replace it with `claude --permission-mode plan -p`.
+   Why the flags: `agy` in headless mode cannot ask for permission, so it auto-denies any shell command and ends with "no output produced". `--settings` takes a JSON that applies to this run only and is never saved; it allows just the read-only commands above, and everything else stays denied. `--mode plan` and `--sandbox` keep it from editing files. Write each rule as `command(<name>)`; the `command(git log:*)` form does not match. Do not use `--dangerously-skip-permissions`.
+
+   For Codex, replace the whole `agy` command with `codex exec --sandbox read-only`. For Claude, replace it with `claude --permission-mode plan -p`.
 
 4. Verify each finding: read the code, write a test that reproduces it when possible. Mark each finding as valid, invalid, or unsure.
 5. Fix only the findings confirmed as valid. Ask the owner about unsure findings. Until the owner decides, they don't count as handled, so the PR stays draft and an inner chain PR isn't merged.
