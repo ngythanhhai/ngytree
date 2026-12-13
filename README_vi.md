@@ -46,13 +46,35 @@ Mở file `.dmg`, kéo `NgyTree.app` vào thư mục `Applications`. App sau khi
 /Applications/NgyTree.app
 ```
 
-App chưa được ký và notarize. Nếu macOS không cho mở app khi bạn copy `.dmg` từ máy khác hoặc tải về, gỡ cờ quarantine một lần:
+File `.dmg` trong bản phát hành đã được ký và notarize, nên mở được mà không có cảnh báo. File `.dmg` bạn tự build sẽ không được ký, trừ khi bạn đặt các biến ở mục dưới. Nếu macOS không cho mở bản chưa ký khi bạn copy từ máy khác hoặc tải về, gỡ cờ quarantine một lần:
 
 ```sh
 xattr -dr com.apple.quarantine /Applications/NgyTree.app
 ```
 
 File `.dmg` build ngay trên máy của bạn thường mở được mà không cần bước này.
+
+## Ký và notarize bản phát hành
+
+Bạn cần tài khoản Apple Developer, chứng chỉ **Developer ID Application** trong Keychain và một app-specific password. Đặt các biến sau rồi chạy `./scripts/build.sh`:
+
+```sh
+export APPLE_SIGNING_IDENTITY="Developer ID Application: <Tên> (<TEAM_ID>)"
+export APPLE_ID="<apple id>"
+export APPLE_PASSWORD="<app-specific password>"
+export APPLE_TEAM_ID="<TEAM_ID>"
+```
+
+Script dừng sớm nếu có signing identity mà thiếu một trong ba biến còn lại. Sau đó Tauri ký app với hardened runtime, gửi Apple notarize và gắn ticket vào file. Kiểm tra kết quả:
+
+```sh
+codesign --verify --deep --strict --verbose=2 \
+  target/universal-apple-darwin/release/bundle/macos/NgyTree.app
+spctl --assess --type execute --verbose \
+  target/universal-apple-darwin/release/bundle/macos/NgyTree.app
+xcrun stapler validate \
+  target/universal-apple-darwin/release/bundle/dmg/NgyTree_<version>_universal.dmg
+```
 
 ## Kiểm tra trước khi push
 
