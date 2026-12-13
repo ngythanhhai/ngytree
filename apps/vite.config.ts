@@ -14,6 +14,8 @@ export default defineConfig(() => ({
     // The app loads from disk inside Tauri, so bundle size costs no download time. Monaco is the
     // one big chunk (about 2.8 MB) and is already split off and loaded lazily with the file tab.
     chunkSizeWarningLimit: 3000,
+    // Never ship sourcemaps: they would hand out the original TypeScript next to the bundle.
+    sourcemap: false,
   },
 
   // Unit tests live in tests/units at the repo root; they import app code through the "@" alias.
