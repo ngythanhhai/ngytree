@@ -21,7 +21,8 @@
 # to the previous one and asks again. Signed with a self-signed Code Signing certificate from the
 # Keychain, the app keeps one identity across builds and macOS asks only once:
 #   export APPLE_SIGNING_IDENTITY="NgyTree Dev"
-# Any identity that is not "Developer ID Application: ..." is signed only, never notarized.
+# A certificate whose name does not start with "Developer ID Application" is signed with only,
+# never notarized.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -41,11 +42,31 @@ export CARGO_ENCODED_RUSTFLAGS="$flags"
 pnpm --dir apps install --frozen-lockfile
 
 if [[ "$(uname)" == "Darwin" ]]; then
-  # A Developer ID identity without notarization credentials would produce an app that Gatekeeper
-  # still rejects, so stop before the long build instead of after it. "-" is an ad-hoc signature,
-  # which needs no credentials.
+  # Which certificate signs decides what the build needs. codesign takes the certificate's full
+  # name, a part of it, or its SHA-1 hash, so look it up the same way and read its full name. Done
+  # before the long build, so a typo stops it now and not at the signing step. Without -v:
+  # find-identity lists a self-signed certificate as matching but not valid. The output is read
+  # whole first, as grep -q under pipefail can fail on a SIGPIPE from security.
+  # With APPLE_CERTIFICATE, Tauri imports the certificate itself at build time, so it is not in the
+  # Keychain yet: trust the name as given.
+  # "-" is an ad-hoc signature.
   identity="${APPLE_SIGNING_IDENTITY:-}"
-  if [[ "$identity" == "Developer ID Application"* ]]; then
+  cert=""
+  if [[ -n "$identity" && "$identity" != "-" ]]; then
+    ids=$(security find-identity -p codesigning)
+    match=$(grep -F -e "$identity" -e "$(tr '[:lower:]' '[:upper:]' <<<"$identity")" <<<"$ids" | head -n 1 || true)
+    if [[ -n "$match" ]]; then
+      cert=$(sed -E 's/^[^"]*"(.*)"[^"]*$/\1/' <<<"$match")
+    elif [[ -n "${APPLE_CERTIFICATE:-}" ]]; then
+      cert="$identity"
+    else
+      echo "No code signing certificate matching \"$identity\" in the Keychain." >&2
+      exit 1
+    fi
+  fi
+
+  if [[ "$cert" == "Developer ID Application"* ]]; then
+    # Without notarization credentials the app would be signed but still rejected by Gatekeeper.
     if [[ -z "${APPLE_API_KEY:-}" ]]; then
       : "${APPLE_ID:?APPLE_ID is needed to notarize (or set APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH)}"
       : "${APPLE_PASSWORD:?APPLE_PASSWORD (an app-specific password) is needed to notarize}"
@@ -54,17 +75,12 @@ if [[ "$(uname)" == "Darwin" ]]; then
       : "${APPLE_API_ISSUER:?APPLE_API_ISSUER is needed with APPLE_API_KEY}"
       : "${APPLE_API_KEY_PATH:?APPLE_API_KEY_PATH is needed with APPLE_API_KEY}"
     fi
-    echo "Signing as: $identity"
-  elif [[ -n "$identity" && "$identity" != "-" ]]; then
+    echo "Signing as: $cert"
+  elif [[ -n "$cert" ]]; then
     # A self-signed certificate. Apple rejects it for notarization, and Tauri notarizes whenever it
-    # finds credentials, so drop any left in the environment. Check the name first, so a typo stops
-    # the build now and not at the signing step after the long compile.
-    if ! security find-identity -p codesigning | grep -qF "\"$identity\""; then
-      echo "No code signing certificate named \"$identity\" in the Keychain." >&2
-      exit 1
-    fi
+    # finds credentials, so drop any left in the environment.
     unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
-    echo "Signing as: $identity (self-signed, this Mac only, not notarized)"
+    echo "Signing as: $cert (self-signed, this Mac only, not notarized)"
   else
     echo "No signing identity: building an app that is not notarized."
   fi
