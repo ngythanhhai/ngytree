@@ -54,6 +54,22 @@ xattr -dr com.apple.quarantine /Applications/NgyTree.app
 
 A `.dmg` built on your own machine usually opens without this step.
 
+## Keep folder permissions between builds
+
+An app built without a signing identity gets a new identity on every build, so macOS forgets that you allowed it to open Documents, Desktop or Downloads and asks again. Sign it with a self-signed certificate and macOS asks only once. No Apple Developer account is needed, but the app still only suits your own Mac.
+
+Create the certificate once: Keychain Access, menu Certificate Assistant, Create a Certificate. Name `NgyTree Dev`, Identity Type `Self Signed Root`, Certificate Type `Code Signing`, tick Let me override defaults and set Validity Period to 3650 days (the default is one year, and a new certificate means allowing every folder again). Any self-signed Code Signing certificate you already have works too. Then build with its name:
+
+```sh
+APPLE_SIGNING_IDENTITY="NgyTree Dev" ./scripts/build.sh
+```
+
+The script signs the app and the `.dmg` but never notarizes them. Reinstall the app from the new `.dmg`. The first time you switch from an unsigned build, or to another certificate, clear the old permissions and allow them once more:
+
+```sh
+tccutil reset All dev.ngyth.ngytree
+```
+
 ## Sign and notarize a release
 
 You need an Apple Developer account, a **Developer ID Application** certificate in your Keychain and an app-specific password. Set these, then run `./scripts/build.sh`:
@@ -65,7 +81,7 @@ export APPLE_PASSWORD="<app-specific password>"
 export APPLE_TEAM_ID="<TEAM_ID>"
 ```
 
-The script stops early if the signing identity is set without the other three. An App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`) can replace the last three. Tauri then signs the app with the hardened runtime, notarizes it with Apple and staples the ticket to the `.app`. The `.dmg` that holds it is signed; whether Tauri also notarizes the `.dmg` itself has not been confirmed. Check the result on the app, and run the last command on the `.dmg` too once you have built a real release:
+The script stops early if the identity is a Developer ID certificate and one of the other three is missing. An App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`) can replace the last three. Tauri then signs the app with the hardened runtime, notarizes it with Apple and staples the ticket to the `.app`. The `.dmg` that holds it is signed; whether Tauri also notarizes the `.dmg` itself has not been confirmed. Check the result on the app, and run the last command on the `.dmg` too once you have built a real release:
 
 ```sh
 codesign --verify --deep --strict --verbose=2 \

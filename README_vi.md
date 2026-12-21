@@ -54,6 +54,22 @@ xattr -dr com.apple.quarantine /Applications/NgyTree.app
 
 File `.dmg` build ngay trên máy của bạn thường mở được mà không cần bước này.
 
+## Giữ quyền truy cập thư mục giữa các lần build
+
+App build không có signing identity sẽ mang danh tính mới sau mỗi lần build, nên macOS quên là bạn đã cho nó mở Documents, Desktop hay Downloads và hỏi lại. Ký bằng chứng chỉ tự ký thì macOS chỉ hỏi một lần. Cách này không cần tài khoản Apple Developer, nhưng app vẫn chỉ dùng được trên máy của bạn.
+
+Tạo chứng chỉ một lần: Keychain Access, menu Certificate Assistant, Create a Certificate. Name `NgyTree Dev`, Identity Type `Self Signed Root`, Certificate Type `Code Signing`, tick Let me override defaults và đặt Validity Period là 3650 ngày (mặc định chỉ một năm, mà đổi chứng chỉ mới thì phải cho phép lại mọi thư mục). Chứng chỉ Code Signing tự ký nào bạn đã có cũng dùng được. Sau đó build với tên của nó:
+
+```sh
+APPLE_SIGNING_IDENTITY="NgyTree Dev" ./scripts/build.sh
+```
+
+Script ký app và file `.dmg` nhưng không bao giờ notarize. Cài lại app từ file `.dmg` mới. Lần đầu chuyển từ bản không ký sang, hoặc khi đổi sang chứng chỉ khác, xoá các quyền cũ rồi cho phép lại một lần:
+
+```sh
+tccutil reset All dev.ngyth.ngytree
+```
+
 ## Ký và notarize bản phát hành
 
 Bạn cần tài khoản Apple Developer, chứng chỉ **Developer ID Application** trong Keychain và một app-specific password. Đặt các biến sau rồi chạy `./scripts/build.sh`:
@@ -65,7 +81,7 @@ export APPLE_PASSWORD="<app-specific password>"
 export APPLE_TEAM_ID="<TEAM_ID>"
 ```
 
-Script dừng sớm nếu có signing identity mà thiếu một trong ba biến còn lại. Có thể thay ba biến đó bằng App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`). Sau đó Tauri ký app với hardened runtime, gửi Apple notarize và gắn ticket vào `.app`. File `.dmg` chứa nó được ký; Tauri có notarize luôn `.dmg` hay không thì chưa được xác nhận. Kiểm tra kết quả trên app, và chạy lệnh cuối trên cả `.dmg` khi bạn đã build một bản phát hành thật:
+Script dừng sớm nếu identity là chứng chỉ Developer ID mà thiếu một trong ba biến còn lại. Có thể thay ba biến đó bằng App Store Connect API key (`APPLE_API_ISSUER`, `APPLE_API_KEY`, `APPLE_API_KEY_PATH`). Sau đó Tauri ký app với hardened runtime, gửi Apple notarize và gắn ticket vào `.app`. File `.dmg` chứa nó được ký; Tauri có notarize luôn `.dmg` hay không thì chưa được xác nhận. Kiểm tra kết quả trên app, và chạy lệnh cuối trên cả `.dmg` khi bạn đã build một bản phát hành thật:
 
 ```sh
 codesign --verify --deep --strict --verbose=2 \
