@@ -54,6 +54,22 @@ xattr -dr com.apple.quarantine /Applications/NgyTree.app
 
 A `.dmg` built on your own machine usually opens without this step.
 
+## Keep folder permissions between builds
+
+An app built without a signing identity gets a new identity on every build, so macOS forgets that you allowed it to open Documents, Desktop or Downloads and asks again. Sign it with a self-signed certificate and macOS asks only once. No Apple Developer account is needed, but the app still only suits your own Mac.
+
+Create the certificate once: Keychain Access, menu Certificate Assistant, Create a Certificate. Name `NgyTree Dev`, Identity Type `Self Signed Root`, Certificate Type `Code Signing`. Any self-signed Code Signing certificate you already have works too. Then build with its name:
+
+```sh
+APPLE_SIGNING_IDENTITY="NgyTree Dev" ./scripts/build.sh
+```
+
+The script signs the app and the `.dmg` but never notarizes them. Reinstall the app from the new `.dmg`. The first time you switch from an unsigned build, clear the old permission and allow it once more:
+
+```sh
+tccutil reset SystemPolicyDocumentsFolder dev.ngyth.ngytree
+```
+
 ## Sign and notarize a release
 
 You need an Apple Developer account, a **Developer ID Application** certificate in your Keychain and an app-specific password. Set these, then run `./scripts/build.sh`:

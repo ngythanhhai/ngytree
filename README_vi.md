@@ -54,6 +54,22 @@ xattr -dr com.apple.quarantine /Applications/NgyTree.app
 
 File `.dmg` build ngay trên máy của bạn thường mở được mà không cần bước này.
 
+## Giữ quyền truy cập thư mục giữa các lần build
+
+App build không có signing identity sẽ mang danh tính mới sau mỗi lần build, nên macOS quên là bạn đã cho nó mở Documents, Desktop hay Downloads và hỏi lại. Ký bằng chứng chỉ tự ký thì macOS chỉ hỏi một lần. Cách này không cần tài khoản Apple Developer, nhưng app vẫn chỉ dùng được trên máy của bạn.
+
+Tạo chứng chỉ một lần: Keychain Access, menu Certificate Assistant, Create a Certificate. Name `NgyTree Dev`, Identity Type `Self Signed Root`, Certificate Type `Code Signing`. Chứng chỉ Code Signing tự ký nào bạn đã có cũng dùng được. Sau đó build với tên của nó:
+
+```sh
+APPLE_SIGNING_IDENTITY="NgyTree Dev" ./scripts/build.sh
+```
+
+Script ký app và file `.dmg` nhưng không bao giờ notarize. Cài lại app từ file `.dmg` mới. Lần đầu chuyển từ bản không ký sang, xoá quyền cũ rồi cho phép lại một lần:
+
+```sh
+tccutil reset SystemPolicyDocumentsFolder dev.ngyth.ngytree
+```
+
 ## Ký và notarize bản phát hành
 
 Bạn cần tài khoản Apple Developer, chứng chỉ **Developer ID Application** trong Keychain và một app-specific password. Đặt các biến sau rồi chạy `./scripts/build.sh`:

@@ -15,6 +15,13 @@
 #   export APPLE_TEAM_ID="<TEAM_ID>"
 # An App Store Connect API key works instead of the last three: APPLE_API_ISSUER, APPLE_API_KEY and
 # APPLE_API_KEY_PATH.
+#
+# Signing for this Mac only (no Apple Developer account). An ad-hoc or unsigned build gets a new
+# identity on every build, so macOS forgets the folder permissions (Documents, Desktop, ...) granted
+# to the previous one and asks again. Signed with a self-signed Code Signing certificate from the
+# Keychain, the app keeps one identity across builds and macOS asks only once:
+#   export APPLE_SIGNING_IDENTITY="NgyTree Dev"
+# Any identity that is not "Developer ID Application: ..." is signed only, never notarized.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -34,11 +41,11 @@ export CARGO_ENCODED_RUSTFLAGS="$flags"
 pnpm --dir apps install --frozen-lockfile
 
 if [[ "$(uname)" == "Darwin" ]]; then
-  # A real identity without notarization credentials would produce an app that Gatekeeper still
-  # rejects, so stop before the long build instead of after it. "-" is an ad-hoc signature, which
-  # needs no credentials.
+  # A Developer ID identity without notarization credentials would produce an app that Gatekeeper
+  # still rejects, so stop before the long build instead of after it. "-" is an ad-hoc signature,
+  # which needs no credentials.
   identity="${APPLE_SIGNING_IDENTITY:-}"
-  if [[ -n "$identity" && "$identity" != "-" ]]; then
+  if [[ "$identity" == "Developer ID Application"* ]]; then
     if [[ -z "${APPLE_API_KEY:-}" ]]; then
       : "${APPLE_ID:?APPLE_ID is needed to notarize (or set APPLE_API_KEY, APPLE_API_ISSUER and APPLE_API_KEY_PATH)}"
       : "${APPLE_PASSWORD:?APPLE_PASSWORD (an app-specific password) is needed to notarize}"
@@ -48,6 +55,16 @@ if [[ "$(uname)" == "Darwin" ]]; then
       : "${APPLE_API_KEY_PATH:?APPLE_API_KEY_PATH is needed with APPLE_API_KEY}"
     fi
     echo "Signing as: $identity"
+  elif [[ -n "$identity" && "$identity" != "-" ]]; then
+    # A self-signed certificate. Apple rejects it for notarization, and Tauri notarizes whenever it
+    # finds credentials, so drop any left in the environment. Check the name first, so a typo stops
+    # the build now and not at the signing step after the long compile.
+    if ! security find-identity -p codesigning | grep -qF "\"$identity\""; then
+      echo "No code signing certificate named \"$identity\" in the Keychain." >&2
+      exit 1
+    fi
+    unset APPLE_ID APPLE_PASSWORD APPLE_TEAM_ID APPLE_API_ISSUER APPLE_API_KEY APPLE_API_KEY_PATH
+    echo "Signing as: $identity (self-signed, this Mac only, not notarized)"
   else
     echo "No signing identity: building an app that is not notarized."
   fi
