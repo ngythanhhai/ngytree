@@ -13,9 +13,11 @@ git fetch origin
 {
   echo "Review this change. Do not edit files."
   cat .claude/agents/reviewer.md
+  echo "=== all files tracked by git (git ls-files)"
+  git ls-files
   echo "=== diff"
   git diff origin/develop...HEAD
-} > "$TMPDIR/review-prompt.txt"
+} > "$TMPDIR/review-$(basename "$PWD").txt"
 ```
 
    If the branch is part of a branch chain, diff against `origin/<previous branch>` instead. For uncommitted changes, use `git diff HEAD` and also `cat` every new file listed as `??` by `git status --short -u`.
@@ -34,21 +36,23 @@ agy --mode plan --sandbox \
     "command(cat)",
     "command(ls)"
   ]}}' \
-  -p "$(cat "$TMPDIR/review-prompt.txt")"
+  -p "Do not run shell commands and do not read .git. To see more, read files by the paths listed below.
+Answer directly, do not write a plan.
+$(cat "$TMPDIR/review-$(basename "$PWD").txt")"
 ```
 
-   Why the flags: `agy` in headless mode cannot ask for permission, so it auto-denies any shell command and ends with "no output produced". `--settings` takes a JSON that applies to this run only and is never saved; it allows just the commands above, and everything else stays denied. `--mode plan` makes `agy` hold back edits, and `--sandbox` restricts its terminal, but neither is a read-only guard for the workspace, and an allowed command can still write (for example `git diff --output=<file>`). So run `git status` after the review and confirm nothing changed. Write each rule as `command(<name>)`; the `command(git log:*)` form does not match. `rg` is not available under `--sandbox`, so allow `grep` and `git grep` instead. Do not use `--dangerously-skip-permissions`.
+   Why the flags: with `-p`, `agy` cannot ask for permission. One denied shell command ends the whole run with "no output produced", and the **exit code is still 0**, so judge the run by its output. The allow list alone is not enough, since `agy` also tries commands outside it, such as the check script. So its prompt starts by banning shell commands and reads of `.git` (a file in a worktree, also denied), and the prompt lists the files in the repo because `agy` cannot list them without the shell. The ban is for `agy` only: Codex reads files through the shell. `--settings` allows just the commands above as a fallback. `--settings` takes a JSON that applies to this run only and is never saved. `--mode plan` makes `agy` hold back edits, and `--sandbox` restricts its terminal, but neither is a read-only guard for the workspace, and an allowed command can still write (for example `git diff --output=<file>`). So compare `git status` and `git diff --stat` before and after the review. Write each rule as `command(<name>)`; the `command(git log:*)` form does not match. `rg` is not available under `--sandbox`, so allow `grep` and `git grep` instead. Do not use `--dangerously-skip-permissions`.
 
    For Codex, run this instead:
 
 ```bash
-codex exec --sandbox read-only "$(cat "$TMPDIR/review-prompt.txt")"
+codex exec --sandbox read-only "$(cat "$TMPDIR/review-$(basename "$PWD").txt")"
 ```
 
    For Claude, run this instead:
 
 ```bash
-claude --permission-mode plan -p "$(cat "$TMPDIR/review-prompt.txt")"
+claude --permission-mode plan -p "$(cat "$TMPDIR/review-$(basename "$PWD").txt")"
 ```
 
 4. Verify each finding: read the code, write a test that reproduces it when possible. Mark each finding as valid, invalid, or unsure.
